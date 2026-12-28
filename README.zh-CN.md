@@ -62,7 +62,7 @@ Codex、Claude Code、DSH 和 Pi 支持双向迁移。Antigravity 能导出会�
 
 [构建与测试](docs/README.md#build-from-source) · [会话格式](docs/session-formats/README.md)
 
-构建后运行 `npm pack --ignore-scripts`，当前源码生成的包为 `agent-capsule-1.3.0.tgz`。
+构建后运行 `npm pack --ignore-scripts`，当前源码生成的包为 `agent-capsule-1.3.1.tgz`。
 
 独立社区项目，与各客户端厂商无隶属关系。[MIT 许可证](LICENSE) · [评测数据许可证](benchmark/context-bench/LICENSE) · [来源声明](benchmark/NOTICE.md)
 
