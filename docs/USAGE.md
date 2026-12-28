@@ -79,7 +79,7 @@ Before sending the file, read the selected messages for pasted secrets, code and
 
 `cap recall --local` reads unarchived chats from Codex, Claude Code, DSH, Pi and Antigravity on this computer. Search your own messages with `cap history "cache" --role user`, then read a result with `cap history --session SESSION_ID`, substituting the ID shown. Offline sources may have stale results.
 
-**Without SSH**, run `cap recall export -o chats.hcapsule` in a private folder. It exports only this computer’s chats. Transfer the unencrypted file securely, then run `cap recall import chats.hcapsule` on the other computer. Imported history is searchable and stays out of client sidebars.
+**Without SSH**, run `cap recall export -o chats.hcapsule` in a private folder. On next/1.4 the default export includes local native chats and indexed ChatGPT and Gemini conversations. Wait for browser collection to finish before exporting. Transfer the unencrypted file securely, then run `cap recall import chats.hcapsule` on the other computer. Imported history is searchable and stays out of client sidebars.
 
 **Over SSH**, replace `workstation` with a trusted SSH alias. Use `cap recall --host workstation` to include that machine alongside this one. To transfer the saved `handoff` image instead, run `cap push handoff --to workstation` and, on the other computer, `cap pull handoff --from workstation`.
 
@@ -88,12 +88,39 @@ Before sending the file, read the selected messages for pasted secrets, code and
 
 ## Import web chats
 
-Extract the official export first. Run the command in the folder with the extracted file.
+On `next/1.4`, you can collect chats from your browser or import a ZIP. Capsule saves chats locally in plain text.
 
-- [ChatGPT](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data) · `cap recall import conversations.json` follows the active branch. For numbered files, pass their folder.
-- [Gemini via Google Takeout](https://support.google.com/gemini/answer/16920332?hl=en) · `cap recall import MyActivity.json` reads recognizable prompts only. In `1.3.1-dev.2` and `next/1.4`, `cap recall import MyActivity.html` can also preserve individual replies.
+### Collect from your browser
 
-Those preview and source builds include a Chrome extension. Run `cap setup --browser` for loading instructions. Import a saved preview with `cap recall import chat.capchat` or pair on the same computer with `cap recall --web`. Check the preview before importing. It contains only visible text and may miss earlier messages or dates.
+Tell your agent “Use cap to collect my ChatGPT and Gemini chats from the web” or run this command on your computer.
+
+```sh
+cap recall --harness chatgpt,gemini
+```
+
+1. On first use, keep the setup page open in Chrome, Edge or Brave. Open the extensions page in a new tab, enable **Developer mode** and choose **Load unpacked**. Select the `extension` folder shown during setup.
+2. Grant access to the selected sites and sign in if prompted. Keep the collection tab and work window open until the browser shows the results.
+
+The first run collects chats visible in the sidebar. Later runs save only new or changed chats. Run `cap recall` to choose sites or a date range. The `--local` option skips the browser.
+
+### Import an official ZIP
+
+Download your ZIP from [ChatGPT Data Controls](https://chatgpt.com/#settings/DataControls) or [Google Takeout](https://takeout.google.com/) (My Activity → Gemini Apps). Run the following command in your downloads folder, replacing `export.zip` with your filename. No extraction is needed.
+
+```sh
+cap recall import "export.zip"
+```
+
+Check the results of either method with `cap history --status`. Messages without dates remain searchable but do not count toward annual totals.
+
+<details>
+<summary>Extracted files and older extension previews</summary>
+
+- For ChatGPT, run `cap recall import conversations.json`. For numbered files, pass their folder.
+- For Gemini, `cap recall import MyActivity.json` imports prompts only. In `1.3.1-dev.2` and `next/1.4`, `MyActivity.html` can also preserve individual replies.
+- Import a saved extension preview with `cap recall import chat.capchat`.
+
+</details>
 
 ## Watch the workflows
 

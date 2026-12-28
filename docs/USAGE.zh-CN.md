@@ -79,7 +79,7 @@ cap audit ../lesson.capsule
 
 `cap recall --local` 汇总本机 Codex、Claude Code、DSH、Pi 和 Antigravity 的未归档会话。用 `cap history "缓存" --role user` 搜自己说过的话，把结果里的编号代入 `cap history --session SESSION_ID` 查看原文。离线来源的记录可能已过期。
 
-**没有 SSH 时**，在私人目录运行 `cap recall export -o chats.hcapsule`，仅导出本机聊天。文件未加密，请安全传到另一台电脑，再运行 `cap recall import chats.hcapsule`。导入的历史可供检索，不会出现在客户端侧栏。
+**没有 SSH 时**，在私人目录运行 `cap recall export -o chats.hcapsule`，在 next/1.4 中，默认导出本机原生会话和已入库的 ChatGPT、Gemini 聊天。等网页采集完成后再导出。文件未加密，请安全传到另一台电脑，再运行 `cap recall import chats.hcapsule`。导入的历史可供检索，不会出现在客户端侧栏。
 
 **通过 SSH**，用可信的 SSH 别名替换 `workstation`。运行 `cap recall --host workstation` 同时汇总本机和指定远端。要传输上面保存的 `handoff` 镜像，可运行 `cap push handoff --to workstation`，再从另一台电脑用 `cap pull handoff --from workstation` 拉取。
 
@@ -88,12 +88,39 @@ cap audit ../lesson.capsule
 
 ## 导入网页聊天
 
-先解压官方导出包，再到文件所在目录运行命令。
+`next/1.4` 支持浏览器收集和 ZIP 导入。聊天以明文保存在本机。
 
-- [ChatGPT](https://help.openai.com/en/articles/7260999-how-do-i-export-my-chatgpt-history-and-data) · `cap recall import conversations.json` 读取当前分支。若有多个带编号的文件，可传入所在目录。
-- [Gemini 的 Google Takeout 导出](https://support.google.com/gemini/answer/16920332?hl=en) · `cap recall import MyActivity.json` 只读取能识别的提问。`1.3.1-dev.2` 和 `next/1.4` 还可用 `cap recall import MyActivity.html` 保留可识别的单轮问答。
+### 从浏览器收集
 
-上述预览版和源码还包含 Chrome 扩展，运行 `cap setup --browser` 查看加载方法。用 `cap recall import chat.capchat` 导入保存的预览文件，或在同一台电脑上用 `cap recall --web` 配对。导入前请核对预览，网页只收录可见文字，可能缺少前文和日期。
+对 Agent 说「用 cap 收集 ChatGPT 和 Gemini 网页端的聊天」，或在终端运行以下命令。
+
+```sh
+cap recall --harness chatgpt,gemini
+```
+
+1. 首次收集时，在 Chrome、Edge 或 Brave 中保留引导页，另开标签页访问引导页给出的扩展管理地址。开启开发者模式，按引导加载 `extension` 文件夹。
+2. 授权访问所选网站，按提示登录。保持收集页和工作窗口打开，直到浏览器显示结果。
+
+首次收集侧栏可见的会话，以后只保存新增或变化的内容。想选网站或时间范围，运行 `cap recall`。`cap recall --local` 不会打开浏览器。
+
+### 从官方 ZIP 导入
+
+从 [ChatGPT 数据控制](https://chatgpt.com/#settings/DataControls) 或 [Google Takeout](https://takeout.google.com/)（我的活动 → Gemini 应用）下载 ZIP。在下载目录运行以下命令，把 `export.zip` 换成实际文件名，无需解压。
+
+```sh
+cap recall import "export.zip"
+```
+
+用 `cap history --status` 查看收集或导入结果。缺少日期的消息仍可搜索，但不计入年度统计。
+
+<details>
+<summary>已解压的文件和旧版扩展</summary>
+
+- ChatGPT 用 `cap recall import conversations.json`。有多个分卷时，传入所在目录。
+- Gemini 用 `cap recall import MyActivity.json` 只导入提问。`1.3.1-dev.2` 和 `next/1.4` 还支持 `MyActivity.html`，可保留单轮问答。
+- 已保存的扩展预览用 `cap recall import chat.capchat` 导入。
+
+</details>
 
 ## 操作演示
 
