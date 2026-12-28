@@ -62,7 +62,7 @@ Try this in a new chat.
 
 [Build and test](docs/README.md#build-from-source) · [Session formats](docs/session-formats/README.md)
 
-After building, `npm pack --ignore-scripts` produces `agent-capsule-1.3.0.tgz` from this checkout.
+After building, `npm pack --ignore-scripts` produces `agent-capsule-1.3.1.tgz` from this checkout.
 
 Independent community project, unaffiliated with the client vendors. [MIT](LICENSE) · [Benchmark data license](benchmark/context-bench/LICENSE) · [Attribution](benchmark/NOTICE.md)
 
