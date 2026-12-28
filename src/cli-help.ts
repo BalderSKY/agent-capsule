@@ -171,13 +171,14 @@ const helpSpecs: Record<string, CommandHelp> = {
       'Setup upgrades older enabled DSH and Pi plugins to the CLI version. Disabled plugins stay disabled.'],
   },
   recall: {
-    summary: 'Collect coding and office chats from all local accounts. On a desktop, open the optional link within 5 minutes to add ChatGPT and Gemini.',
+    summary: 'Collect coding and office chats from all local accounts. On a desktop, open the optional link within 5 minutes to add ChatGPT and Gemini. Use Chrome, Chromium, Edge or Brave, or choose Safari on a Mac.',
     usage: ['cap recall [--local | --host <alias>] [--harness <clients>]',
       'cap recall export [--index] [-o chats.hcapsule]', 'cap recall import <file>'],
     options: [
       ['--local','Scan this computer without prompting or opening a browser'],
       ['--host <alias>','Add an SSH host (coding clients only). Repeat for more hosts'],
       ['--harness <clients>','Select all or mix names, e.g. codex,workbuddy or chatgpt,gemini'],
+      ['--safari','Collect web chats in Safari on a Mac without an extension. Enable Develop → Allow JavaScript from Apple Events and keep the terminal open'],
       ['--index','Also index exported chats locally, including office chats'],
       ['-o, --output <file>','Write an unencrypted .hcapsule including indexed web and office imports'],
       jsonOption,
@@ -200,6 +201,7 @@ const helpSpecs: Record<string, CommandHelp> = {
     notes: ['cap '+recallUsage, 'cap '+numberedUsage,
       'Local clients: codex, claude, pi, dsh, antigravity, workbuddy, qwenwork, dumate. SSH scans only the first five. Machine scans skip archives. History is stored locally in plain text.',
       'Use --harness all for all local clients and an optional web link on a desktop. Selecting chatgpt or gemini opens the browser. Switch the range with Left/Right or F2 when searching.',
+      'Use cap recall --safari --harness gemini --web-range year for the past 12 months in Safari. Allow the terminal to control Safari when prompted.',
       'For a single office account use cap recall --harness workbuddy --profile ID. The JSON receipt lists profileIds. Import Doubao Work or CLI exports with --harness doubao.',
       'cap recall export --harness codex,workbuddy --index includes fresh local chats. Wait for web collection to finish before exporting.',
       'cap recall agentsview <chatgpt|gemini> <sessions.db> [--on-conflict keep-both] includes archived chats.',

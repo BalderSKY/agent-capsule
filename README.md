@@ -61,7 +61,9 @@ cap recall --local
 cap history "cache"
 ```
 
-On a desktop, the result includes a [ChatGPT and Gemini link](docs/USAGE.md#import-web-chats). Open it within five minutes to include web chats, or ignore it. [Search across projects](docs/USAGE.md#find-past-chats) · [Search across computers](docs/USAGE.md#search-across-computers)
+On a desktop, the result includes a [ChatGPT and Gemini link](docs/USAGE.md#import-web-chats). Open it within five minutes to include web chats, or ignore it. Open the link in Chrome, Chromium, Edge or Brave. On a Mac, run `cap recall --safari` to collect in Safari without an extension.
+
+[Search across projects](docs/USAGE.md#find-past-chats) · [Search across computers](docs/USAGE.md#search-across-computers)
 
 ## More ways to use Capsule
 

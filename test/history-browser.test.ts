@@ -4,8 +4,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
-import {runInNewContext} from 'node:vm';
-import {installationGuide} from '../src/history/browser-guide.ts';
 import {receiveBrowser} from '../src/history/receive-browser.ts';
 import {importHistory} from '../src/history/transfer.ts';
 import {searchHistory} from '../src/history/search.ts';
@@ -468,34 +466,6 @@ test('a checkpoint compares content including edits, not chat order, coverage or
   expect(()=>scopes.scopeFilter('since',3)).toThrow();
 });
 
-test('the Mac guide offers Finder in every supported browser and explains Safari and expired links in chat',()=>{
-  function guide(agent:string,brave=false,expired=false){
-    const html=installationGuide('extension','chrome-extension://'+'a'.repeat(32),'job',['gemini'],expired?0:Date.now()+300000);
-    const script=html.match(/<script nonce="job">([\s\S]*?)<\/script>/)![1];
-    const fields:Record<string,{hidden:boolean;textContent:string}>={};
-    let attempts=0;
-    runInNewContext(script,{
-      navigator:{userAgent:'Mozilla/5.0 (Macintosh) '+agent,brave},
-      document:{getElementById:(id:string)=>fields[id]??={hidden:true,textContent:''}},
-      fetch(){attempts++;throw new Error('Extension not installed');},setTimeout(){},
-    });
-    return {fields,attempts};
-  }
-  const chrome='Chrome/130 Safari/537.36';
-  for(const page of [guide(chrome),guide(chrome+' Edg/130'),guide(chrome,true)]){
-    expect(page.attempts).toBe(1);
-    expect(page.fields.install.hidden).toBeFalse();
-    expect(page.fields.show.hidden).toBeFalse();
-  }
-  const safari=guide('Version/18 Safari/605');
-  expect(safari.attempts).toBe(0);
-  expect(safari.fields.state.textContent).toMatch(/Safari.*Chrome.*Edge.*Brave/);
-  const expired=guide(chrome,false,true);
-  expect(expired.attempts).toBe(0);
-  expect(expired.fields.state.textContent).toMatch(/Return to your chat|回到刚才的聊天/);
-  expect(expired.fields.state.textContent).not.toContain('cap recall');
-});
-
 test.skipIf(process.platform!=='linux')('headless and SSH scans never start a browser receiver or print loopback links',()=>{
   for(const display of [{},{DISPLAY:':test',SSH_TTY:'tty'},{WAYLAND_DISPLAY:'test',SSH_CONNECTION:'remote'},{DISPLAY:':test',SSH_CLIENT:'remote'}]){
     for(const args of [['--local'],['--harness','all'],['--harness','gemini'],['diagnose-web'],['--web']]){
@@ -530,7 +500,8 @@ test.skipIf(process.platform!=='linux')('desktop local scans leave a live five-m
       headers:{origin:'chrome-extension://'+id,'x-capsule-web':secret}});
     try{
       const page=await fetch(url).then(r=>r.text());
-      expect(page).toContain('Safari is not supported');
+      expect(page).toContain('Copy this link');
+      expect(page).toContain('Chrome / Chromium / Edge / Brave');
       expect(page).toContain('Return to your chat');
       expect(page).not.toContain('cap recall');
       expect(existsSync(marker)).toBeFalse();

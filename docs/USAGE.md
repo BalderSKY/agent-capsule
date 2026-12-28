@@ -130,20 +130,47 @@ Without SSH, run `cap recall export -o chats.hcapsule` on the source computer. T
 
 ## Import web chats
 
-**In chat**, open the link in your local collection result or ask “Use cap to collect my ChatGPT and Gemini web chats.” Already have an official ZIP? Give your agent the file location and ask it to import the archive directly.
+**In chat**, open the link in your local collection result or ask “Use cap to collect my ChatGPT and Gemini web chats.” Signed in only through Safari on your Mac? Try “Use Safari to collect just my Gemini chats from the past year.” Already have an official ZIP? Give your agent the file location and ask it to import the archive directly.
 
 **In a terminal**, run `cap recall --harness chatgpt,gemini` to open the browser or `cap recall` to pick sites and a date range. For a ZIP, run `cap recall import "export.zip"` in your downloads folder using the actual filename. Leave it zipped.
 
 ### Collect from your browser
 
-1. Keep the guide open in Chrome, Edge or Brave. On first use, open the extensions address shown in the guide in another tab, enable developer mode and load the `extension` folder.
-2. Allow access to the selected sites and sign in if prompted. Leave the collection page and work window open until you see the result. The first pass reads chats visible in the sidebar. Later runs save new or changed chats.
+| What to collect | Command |
+| --- | --- |
+| Both sites with the browser extension | `cap recall --harness chatgpt,gemini` |
+| Only ChatGPT from the past year with the extension | `cap recall --harness chatgpt --web-range year` |
+| Both sites in Safari on a Mac | `cap recall --safari` |
+| Only Gemini from the past year in Safari | `cap recall --safari --harness gemini --web-range year` |
+
+Both methods support `--web-range`. The default, `since`, collects all visible sidebar chats on the first run and saves new or changed chats on later runs. Use `year` for dated messages from the past 12 months or `all` to reread all visible chats. Safari and the extension track progress separately and write to the same local History.
+
+#### Chrome, Chromium, Edge and Brave
+
+When you select a site, Cap prefers your default browser if it is one of these four. Otherwise it looks for a compatible browser on this computer. If you open the link in Firefox or Safari, choose **Copy this link** and paste it into a supported browser on the same computer within five minutes.
+
+1. Keep the guide open. On first use, open the extensions address shown in the guide in another tab, enable developer mode and load the `extension` folder.
+2. Allow access to the selected sites and sign in if prompted. Leave the collection page and work window open until you see the result.
 
 **Windows** · In Chrome, click **Show folder** in the guide and drag the highlighted folder onto the extensions page. In Edge, turn on **Developer mode**, choose **Load unpacked** and paste the copied folder path into the picker’s address bar.
 
-**macOS** hides `~/.capsule`. Click **Show folder** in the guide to highlight the extension folder in Finder. Safari isn’t supported yet. Copy the link into one of the browsers above.
+**macOS** hides `~/.capsule`. Click **Show folder** in the guide to highlight the extension folder in Finder. You can also press Cmd + Shift + G in the folder picker and paste the path.
 
-**Linux desktops** follow the same steps. SSH and headless servers receive no link. Collect web chats once on your main desktop and import a ZIP or `.hcapsule` on the server if needed.
+**Linux desktops** · Press Ctrl + L in the folder picker and paste the path.
+
+#### Safari on a Mac
+
+Specify `--safari` even when Safari is your default browser. No extension is needed. Run the command on the Mac itself. Collect native clients and SSH sources separately.
+
+1. In Safari → Settings → Advanced, turn on **Show features for web developers**. Choose **Develop → Allow JavaScript from Apple Events**. Safari remembers this setting until you turn it off.
+2. When macOS asks, allow the app running the command to control Safari. If you previously declined, open **System Settings → Privacy & Security → Automation**. This gives the app control over web pages. Only grant access to trusted apps.
+3. Keep the terminal and the new Safari window open. Sign in or complete verification there if prompted. Wait for the results in the terminal. If the command stops with a permission error, grant the missing permission and rerun the same command.
+
+#### Check results and transfer chats
+
+Run `cap history --status` to check message counts and date coverage for each site. Once collection finishes, run `cap recall export --harness chatgpt,gemini -o web.hcapsule` to export both sites, including previously saved chats. Transfer the unencrypted file privately.
+
+SSH and headless servers receive no link. Collect web chats once on your main desktop and import a ZIP or `.hcapsule` on the server if needed.
 
 If a site rate-limits you, Capsule continues with other sites and retries up to twice per site. If the wait exceeds an hour or retries fail, repeat the same selection later or use an official ZIP.
 

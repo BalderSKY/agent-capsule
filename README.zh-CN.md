@@ -61,7 +61,9 @@ cap recall --local
 cap history "缓存"
 ```
 
-有桌面环境时，汇总结果会附上 [ChatGPT 和 Gemini 收集链接](docs/USAGE.zh-CN.md#导入网页聊天)。想把网页聊天也收进来，5 分钟内点开即可，不需要就忽略。[跨项目查找](docs/USAGE.zh-CN.md#日常汇总与回查) · [跨设备检索](docs/USAGE.zh-CN.md#跨设备检索)
+有桌面环境时，汇总结果会附上 [ChatGPT 和 Gemini 收集链接](docs/USAGE.zh-CN.md#导入网页聊天)。想把网页聊天也收进来，5 分钟内点开即可，不需要就忽略。链接可用 Chrome、Chromium、Edge 或 Brave 打开。Mac 用户也可以运行 `cap recall --safari`，用 Safari 免扩展收集。
+
+[跨项目查找](docs/USAGE.zh-CN.md#日常汇总与回查) · [跨设备检索](docs/USAGE.zh-CN.md#跨设备检索)
 
 ## 还能做什么
 
