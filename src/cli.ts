@@ -5,15 +5,19 @@ import {grab,grabText} from './chat-pull.ts';
 import {integrationsCurrent,setupCapsule,setupText} from './host-setup.ts';
 import {dshProfile} from './dsh-inbox.ts';
 import {selectCaller} from './caller-selection.ts';
+import {readMain} from './harnesses/pi-roam/source.ts';
+import {roamOptions} from './harnesses/pi-roam/adapter.ts';
+import {portableWorkspace} from './save-chat.ts';
 import {attachAntigravityWorkspace} from './harnesses/antigravity/attach.ts';
+import {validProjectId} from './harnesses/t3code/claim.ts';
 import {desktopRestore,restoreCollection} from './desktop-restore.ts';
 import {cliVerb,parseCliArgs,validateFlags,CliUsageError} from './cli-args.ts';
 import { join, resolve } from 'node:path';
 import {homedir} from 'node:os';
-import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive} from './cli-selection.ts';
+import {selectMembers,chooseReceiver,selectMany,customizeCapture,selectCliSession,browseSessionsInteractive,selectRecallHosts} from './cli-selection.ts';
 import {hasStoredRef,loadSource} from './load-source.ts';
 import {commandVerb,capturesCaller,saveUsage} from './command-verbs.ts';
-import {isCancelled,confirmCapture,confirmShare,confirmRemoteInstall,type Preview} from './cli-confirm.ts';
+import {isCancelled,confirmCapture,confirmShare,type Preview} from './cli-confirm.ts';
 import {CliProgress} from './cli-progress.ts';
 import {resultText} from './cli-result.ts';
 import {progress} from './progress.ts';
@@ -23,11 +27,13 @@ import * as render from './cli-render.ts';
 import {terminal,displayText,type Display} from './cli-ui.ts';
 import {renderMainHelp,commandHelp} from './cli-help.ts';
 import {collectHistory,historyText} from './history/collect.ts';
-import {searchHistory,searchText} from './history/search.ts';
+import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
 import {transferHistory,transferText} from './history/transfer.ts';
+import {receiveBrowser} from './history/receive-browser.ts';
+import {packageRoot} from './integration-files.ts';
 import {windowsHelp} from './history/windows.ts';
-import {validHost} from './history/hosts.ts';
+import {configuredHosts,listedHosts,hostListText,recallScope,recallUsage,numberedUsage} from './history/hosts.ts';
 import {querySessions,sessionsText,selectedSessionsText} from './cli-sessions.ts';
 import {listStoredImages,imagesText} from './cli-images.ts';
 import {rememberCliRecent} from './cli-recent.ts';
@@ -140,20 +146,34 @@ try {
     return value;
   };
   if(command==='history'){
-    const result=searchHistory(positionals.slice(1),values);
-    await printOutput(values.json?JSON.stringify(result):searchText(result));
+    await printOutput(historyOutput(positionals.slice(1),values));
     process.exit(0);
   }
   if(command==='recall'){
+    if(values.web){
+      const keepBoth=values['on-conflict']==='keep-both';
+      if(argument!==undefined || values['on-conflict']!==undefined && !keepBoth)
+        throw new CliUsageError('Usage: cap recall --web [--on-conflict keep-both] [--json]');
+      const result=await receiveBrowser(code=>process.stderr.write(
+        'In the Capsule extension on this computer, preview selected chats and paste this private code within 5 minutes.\n'+code+'\n'
+      ),keepBoth);
+      await printOutput(values.json?JSON.stringify(result):transferText(result));
+      process.exit(0);
+    }
     if(argument!==undefined || values.index || values.output!==undefined || values['on-conflict']!==undefined){
       const result=await transferHistory(positionals.slice(1),values,process.cwd());
       await printOutput(values.json?JSON.stringify(result):transferText(result));
       process.exit(0);
     }
-    const host=optional('host');
-    if(argument!==undefined || host!==undefined && (values.local||!validHost(host)))
-      throw new CliUsageError('Usage: cap recall [--local | --host <alias>] [--json]');
-    const receipt=await collectHistory(values.local?[]:sshSources(host));
+    const scope=recallScope(tokens);
+    if(!scope)throw new CliUsageError('Usage: cap '+recallUsage+' or cap '+numberedUsage+' [--json]');
+    if(scope==='list'){
+      const list=listedHosts();
+      await printOutput(values.json?JSON.stringify(list):hostListText(list));
+      process.exit(0);
+    }
+    const selection=scope==='choose'?(interactive?await selectRecallHosts(configuredHosts(),err):[]):scope;
+    const receipt=await collectHistory(sshSources(selection));
     await printOutput(values.json?JSON.stringify(receipt):historyText(receipt));
     process.exit(receipt.status==='failed'?1:0);
   }
@@ -164,6 +184,15 @@ try {
     if(argument!==undefined || values.pick || values['strict-single'] || values.session!==undefined || values.harness ||
       values.workspace || values.include || values['include-ephemeral'] || values['allow-active-caller-turn'])
       throw new CliUsageError('Select a saved image or a session to capture');
+  }
+  const provider=optional('t3-provider');
+  if(provider!==undefined&&provider!=='claude'&&provider!=='codex')throw new CliUsageError('Choose --t3-provider claude or codex');
+  const t3ImportProject=optional('t3-import-project');
+  if(provider!==undefined||t3ImportProject!==undefined){
+    if(!['load','move'].includes(command)||optional('to')!=='t3code'||values.host||command==='move'&&values.from)
+      throw new CliUsageError('T3 options require a local --to t3code');
+    if(t3ImportProject!==undefined&&(!validProjectId(t3ImportProject)||values['isolated-state']))
+      throw new CliUsageError('--t3-import-project requires a project ID and a live receiving profile');
   }
   const requestedDshProfile = optional('dsh-profile') === undefined ? undefined : dshProfile(optional('dsh-profile'));
   if (requestedDshProfile !== undefined) {
@@ -224,10 +253,20 @@ try {
     process.exit(result.updateAvailable===null?1:0);
   }
   if(command==='setup'){
+    if(values.browser){
+      if(argument!==undefined)throw new CliUsageError('Usage: cap setup --browser [--json]');
+      const directory=join(packageRoot,'integrations','browser');
+      if(!existsSync(join(directory,'manifest.json')))throw new Error('Browser extension missing from this installation.');
+      const steps=['Open chrome://extensions in Chrome and enable Developer mode.',
+        'Choose Load unpacked and select the folder above.',
+        'Open a saved ChatGPT or Gemini conversation and click Capsule to preview.'];
+      await printOutput(values.json?JSON.stringify({directory,steps}):[displayText(directory),...steps].join('\n'));
+      process.exit(0);
+    }
     if(values['dsh-desktop']&&requestedDshProfile)
       throw new CliUsageError('Choose either --dsh-desktop or --dsh-profile '+requestedDshProfile+'.');
     if(argument)throw new CliUsageError('Usage: cap setup');
-    const setup=setupCapsule({antigravity:!!values.antigravity,skills:!!values.skills,pi:!!values.pi,
+    const setup=setupCapsule({antigravity:!!values.antigravity,skills:!!values.skills,pi:!!values.pi,piRoam:!!values['pi-roam'],
       dshProfile:values['dsh-desktop']?'desktop':requestedDshProfile});
     await printOutput(values.json?JSON.stringify(setup):setupText(setup,out));
     if(process.platform!=='win32' && interactive && integrationsCurrent(setup)){
@@ -247,7 +286,7 @@ try {
     if (values.all && workspaceArgs.length) throw new CliUsageError('Use either -a or --dir, not both');
     if (values.pick && (values.json || !interactive)) throw new CliUsageError('-i requires an interactive terminal');
     const harnessFilter=harness('harness');
-    const all=!!values.all;
+    const all=!!values.all || harnessFilter==='pi-roam' && !workspaceArgs.length;
     const targets=all?[]:workspaceArgs.length?workspaceArgs.map(sessionSearchRoot):[project()];
     let scanned=0;
     if(interactive && err.rich){
@@ -295,7 +334,7 @@ try {
   const conflict=optional('on-conflict') as ConflictAction|undefined;
   if(conflict&&!['fail','backup','skip-workspace'].includes(conflict))throw new CliUsageError('Invalid attach conflict action');
   if((conflict||values.attach)&&(!['load','clone'].includes(command)||!values.attach))throw new CliUsageError('Overlay options require load or clone --attach');
-  const loadOptions = {attach:optional('attach'),onConflict:conflict,rewriteBuiltins:!values['no-tool-rewrite'],
+  const loadOptions:Parameters<typeof desktopRestore>[6] = {t3ImportProject,t3Provider:provider,attach:optional('attach'),onConflict:conflict,rewriteBuiltins:!values['no-tool-rewrite'],
     ...(requestedDshProfile?{dshProfile:requestedDshProfile}:{}),
     ...(optional('target-tools')?{availableTargetTools:optional('target-tools')!.split(',').map(name=>name.trim())}:{})};
   if(command==='rebuild') {
@@ -414,22 +453,37 @@ try {
         console.error(`Selected ${selectedHarness} session ${selected.id} in ${workspace}`);
     }
     if(!session || !selectedHarness)throw new CliUsageError('Pass --harness when supplying an explicit --session');
+    if(selectedHarness==='pi-roam' && !record){
+      const source=readMain(resolve(session),false);
+      workspace=source.workspace??portableWorkspace;
+      if(values.dir && workspace!==requestedWorkspace)throw new CliUsageError('Pi Roam workspace does not match --dir');
+      record={harness:'pi-roam',id:source.id,revision:source.revision,historyOnly:!source.workspace};
+    }
     if(positionalRef && optional('ref') && positionalRef!==optional('ref'))throw new CliUsageError('Conflicting save reference names');
     const newRef=command==='save' && positionalRef===undefined && !optional('ref');
     const ref=newRef?defaultSaveRef(store,workspace):
       positionalRef??optional('ref')??(command==='move'?undefined:workspaceReference(values.pick?workspace:requestedWorkspace));
     if(ref!==undefined)assertDistributionRef(ref);
-    const missing=selection?.workspaceMissing || command==='save' && workspaceMissing(workspace);
+    const missing=selection?.workspaceMissing || command==='save' && !record?.historyOnly && workspaceMissing(workspace);
     if(missing && command!=='save')throw new CliUsageError('The original project directory is missing. Use cap save to capture its history.');
     if(missing && values.skills && settings.content.skills!=='none')throw new CliUsageError('The original project directory is missing. Omit --skills or use -s none.');
-    const workspaceMode=mode??(command==='save' && !missing?defaultWorkspaceMode(workspace):undefined);
+    const roam=selectedHarness==='pi-roam';
+    const logical=selectedHarness==='t3code'&&!record?.bridge;
+    const historyOnly=!!record?.historyOnly;
+    if(roam && historyOnly && mode && mode!=='none')throw new CliUsageError('Pi Roam history-only requires -w none');
+    const workspaceMode=historyOnly?'none':mode??(command==='save' && !missing?defaultWorkspaceMode(workspace):undefined);
+    const content={...settings.content};
+    if((logical||roam)&&!values.chat)content.chat='text';
+    if(historyOnly&&(!roam||!values.skills))content.skills='none';
     if(workspaceMode==='git' && !workspaceGit(workspace))throw new CliUsageError('Git mode needs a repository. Use -w used or -w all.');
     const options:SaveOptions={
-      ...capturePolicy,share:settings.share,protectText:settings.protectText,content:command==='save'?settings.content:undefined,harness:selectedHarness,verifySelection,workspaceAlias,activeCaller,statCache,workspaceMode,include,exclude,newRef,
-      runtime:optional('runtime'),session:resolve(session),record,workspace,resources:optional('resources'),ref,
+      ...capturePolicy,share:settings.share,protectText:settings.protectText,content:command==='save'||roam?content:undefined,harness:selectedHarness,verifySelection,workspaceAlias,activeCaller,statCache,workspaceMode,
+      include:historyOnly&&!roam?undefined:include,exclude,newRef,
+      runtime:optional('runtime'),session:resolve(session),record,workspace,resources:historyOnly&&!roam?undefined:optional('resources'),ref,
       parent:optional('parent'),view:optional('view'),leaf:optional('leaf'),
     };
-    return missing?sessionSaveOptions({...options,workspaceMissing:true}):options;
+    const captureOptions=roam?roamOptions(options):options;
+    return missing?sessionSaveOptions({...captureOptions,workspaceMissing:true}):captureOptions;
   };
   const here=!!(values.here||values['in-place']);
   if(here && (values.into||values.attach||values['isolated-state']))throw new CliUsageError('--here needs a live in-place restore');
@@ -510,8 +564,7 @@ try {
       const name=image(),ref=optional('ref');
       const ssh=address.startsWith('ssh://');
       if(values['install-remote'] && !ssh)throw new CliUsageError('--install-remote requires an SSH target');
-      const installRemote=values['install-remote']?true:ssh && interactive?()=>prompt(()=>confirmRemoteInstall(address)):undefined;
-      const transfer=await transferImage(store,command,name,address,{ref,expected,installRemote});
+      const transfer=await transferImage(store,command,name,address,{ref,expected});
       const target=transferRef(name,address,ref)??name;
       rendered=report(transfer,(receipt,view)=>render.transferText(receipt,view,command,address,target,optional('store')));
       break;
@@ -590,9 +643,18 @@ try {
         if(argument!==undefined||values.pick||values['strict-single']||values.session||values.dir||values.harness||values.recent||values.limit||
           values.view||values.runtime||values.resources||forceScan||values['include-ephemeral']||values['strict-symlinks'])
           throw new CliUsageError('Choose --from <image> or a live session');
-        const saved=await deriveWithReview(store,required('from'),{...settings,ref:optional('ref'),include,exclude,leaf:optional('leaf')},review());
+        const from=required('from'),root=store.resolve(from);
+        const original=store.image(store.collection(root)?.members[0].image??root);
+        if(original.harness==='pi-roam'){
+          if(!values.chat)settings.content.chat='text';
+          if(original.workspaceMode==='none' && !original.resources){
+            settings.workspaceMode??='none';
+            if(!values.skills)settings.content.skills='none';
+          }
+        }
+        const saved=await deriveWithReview(store,root,{...settings,ref:optional('ref'),include,exclude,leaf:optional('leaf')},review());
         const archive=output?resolve(output):undefined;
-        if(archive)archiveAttempt={path:archive,saved:{name:saved.ref,image:saved.image}};
+        if(archive)archiveAttempt={path:archive,saved:{name:saved.ref,image:saved.image},shareReview:saved.shareReview};
         const bundle=archive?await createBundle(store,saved.image,archive,base,{force:!!values.force}):undefined;
         archiveAttempt=undefined;
         result={...saved,name:saved.ref,savedPath:join(store.root,'refs',saved.ref),archive,bundle,
@@ -634,13 +696,13 @@ try {
           options:sessions[i],title:row.title??row.firstMessage??row.id,updatedAtMs:row.updatedAtMs??row.completedAtMs,
         }))):save(target,options),review(sessions));
       const ref=saved.ref;
-      if(output)archiveAttempt={path:resolve(output),saved:{name:ref,image:saved.image}};
+      if(output)archiveAttempt={path:resolve(output),saved:{name:ref,image:saved.image},shareReview:saved.shareReview};
       const bundle=output?await createBundle(store,saved.image,resolve(output),base,{force:!!values.force}):undefined;
       archiveAttempt=undefined;
       const storeFlag=optional('store')?' --store '+shellWord(store.root):'';
       result={...saved,estimate:summary,...(confirmed?.renamedFrom?{renamedFrom:confirmed.renamedFrom}:{}),savedPath:join(store.root,'refs',ref),name:ref,
         source:'members' in saved?{workspace:options.workspace}:
-          {harness:options.harness,version:store.image(saved.image).harnessVersion,session:options.session,...(options.record?{id:options.record.id}:{}),workspace:options.workspace},
+          {harness:options.harness,...(options.record?.bridge?{nativeProvider:options.record.bridge.harness}:{}),version:store.image(saved.image).harnessVersion,session:options.session,...(options.record?{id:options.record.id}:{}),workspace:options.workspace},
         ...(output && bundle?{archive:resolve(output),bundle}:{}),
         openCommand:'cap load '+shellWord(output??ref)+(output?'':storeFlag),
         loadCommand:'capsule load '+shellWord(ref)+storeFlag};
@@ -674,11 +736,15 @@ try {
       // Git archives can target a clean clone. Validate it against the
       // admitted image before creating the desktop restore directory.
       const clone=into && !values['isolated-state'] && !values.attach && existsSync(join(into,'.git'));
-      const received=await loadSource(store,input,{cwd:process.cwd(),destination:clone?undefined:into,ref:optional('ref'),expected,from:optional('from')});
+      // A prior native T3 publication can already own --into. Consult the
+      // delivery receipt after admission, before creating another session.
+      const retryT3=requestedTarget==='t3code'&&!values['isolated-state'];
+      const received=await loadSource(store,input,{cwd:process.cwd(),destination:clone||retryT3?undefined:into,ref:optional('ref'),expected,from:optional('from')});
       const root=received?.image??store.resolve(input);
       const collection=store.collection(root);
       if(collection){
         if(workspaceHandoff)throw new CliUsageError('Antigravity workspace handoff requires a single image');
+        if(t3ImportProject)throw new CliUsageError('--t3-import-project requires a single image. Review collection imports in T3 Code.');
         const members=values.pick?await prompt(()=>selectMembers(collection,memberSelector,err)):collection.members;
         const targets=[];
         for(const member of members){
@@ -845,6 +911,7 @@ try {
     const message=error instanceof CliUsageError ? usageErrorText(detail,activeCommand,err.color)
       :errorText(detail,feedback?.stage,archiveAttempt,err.color);
     process.stderr.write(message+'\n');
-  } else process.stderr.write(JSON.stringify({error:detail,...callerError(detail),...setupError(detail)})+'\n');
+  } else process.stderr.write(JSON.stringify({error:detail,...callerError(detail),...setupError(detail),
+    saved:archiveAttempt?.saved,shareReview:archiveAttempt?.shareReview})+'\n');
   process.exitCode = 1;
 }

@@ -12,7 +12,10 @@ import {historyFrames} from './frames.ts';
 import {digest} from './messages.ts';
 import {readHistory,type SourceResult} from './read.ts';
 import {receiveHistory} from './ssh.ts';
+import {readAgentsView} from './agentsview.ts';
+import {browserChats,previewLimit} from './browser.ts';
 import {readWebFiles} from './web.ts';
+import {numberedFlags} from './hosts.ts';
 
 const suffix='.hcapsule';
 const maxBytes=8*1024**3;
@@ -113,8 +116,20 @@ export async function importSessions(home:string,keepBoth:boolean,read:(add:(sou
   });
 }
 
+export function importBrowserChats(bytes:Buffer|undefined,keepBoth=false,home=capsuleHome()){
+  return importSessions(home,keepBoth,async add=>{
+    for(const session of browserChats(bytes))add('import:browser',session);
+  });
+}
+
 export async function importHistory(file:string,keepBoth=false,home=capsuleHome()){
   const state=lstatSync(file);
+  if(/\.html$/i.test(file) && state.isFile()){
+    const {readTakeout}=await import('./takeout.ts');
+    return importSessions(home,keepBoth,async add=>readTakeout(file,session=>add('import:gemini',session)));
+  }
+  if(/\.capchat$/i.test(file) && state.isFile())
+    return importBrowserChats(readObservation(file,previewLimit),keepBoth,home);
   if(state.isDirectory() || /\.json$/i.test(file))
     return importSessions(home,keepBoth,async add=>readWebFiles(file,add));
   if(!state.isFile() || state.size>maxBytes)throw new Error('Expected a regular history archive up to 8 GiB.');
@@ -143,7 +158,7 @@ export async function importHistory(file:string,keepBoth=false,home=capsuleHome(
 
 export async function transferHistory(args:string[],values:Record<string,unknown>,cwd:string){
   const [action,file]=args;
-  if(!values.local && values.host===undefined){
+  if(!values.local && values.host===undefined && !values['list-hosts'] && !values['all-hosts'] && !numberedFlags.some(key=>values[key]!==undefined)){
     if(action==='export' && args.length===1 && values['on-conflict']===undefined){
       const index=values.index===true;
       const name='chats-'+new Date().toISOString().replace(/[:.]/g,'-')+suffix;
@@ -153,11 +168,18 @@ export async function transferHistory(args:string[],values:Record<string,unknown
       }
       return exportHistory(String(output??name),cwd,undefined,undefined,index);
     }
-    if(action==='import' && !values.index && args.length===2 && file && values.output===undefined &&
-        (values['on-conflict']===undefined || values['on-conflict']==='keep-both'))
-      return importHistory(resolve(cwd,file),values['on-conflict']==='keep-both');
+    const keepBoth=values['on-conflict']==='keep-both';
+    if(!values.index && values.output===undefined && (values['on-conflict']===undefined || keepBoth)){
+      if(action==='import' && args.length===2 && file)return importHistory(resolve(cwd,file),keepBoth);
+      const client=args[1];
+      if(action==='agentsview' && args.length===3 && (client==='chatgpt'||client==='gemini') && args[2]){
+        const path=resolve(cwd,args[2]);
+        return importSessions(capsuleHome(),keepBoth,async add=>
+          readAgentsView(path,client,session=>add('import:agentsview',session)));
+      }
+    }
   }
-  throw new Error('Usage: cap recall export [--index] [-o chats.hcapsule] or cap recall import <file> [--on-conflict keep-both]');
+  throw new Error('Usage: cap recall export [--index] [-o chats.hcapsule] or cap recall import <file> [--on-conflict keep-both] or cap recall agentsview <chatgpt|gemini> <sessions.db>');
 }
 
 export function transferText(receipt:Awaited<ReturnType<typeof transferHistory>>,command='cap'){

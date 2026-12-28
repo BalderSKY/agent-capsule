@@ -22,9 +22,15 @@ export function powerShellCommand(path:string){
 export const windowsHelp=[
   'Agent Capsule · Windows history',
   '  cap setup --skills [--antigravity]   Install conversation history skills',
-  '  cap recall [--local | --host NAME]  Collect local chats and optional Unix SSH hosts',
+  '  cap recall                         Choose Unix SSH hosts to add to this computer',
+  '  cap recall --list-hosts            List SSH aliases without connecting',
+  '  cap recall [--local | --host NAME ... | --all-hosts]',
   '  cap recall export [--index] [-o chats.hcapsule]',
   '  cap recall import FILE [--on-conflict keep-both]',
+  '  cap setup --browser                 Show the Chrome extension folder',
+  '  cap recall --web                    Receive selected chats from Chrome on this computer',
+  '  cap recall agentsview <chatgpt|gemini> <sessions.db>',
   '  cap history [text] [--json]         Browse local history',
+  '  cap history --status [--json]       Check the last local collection',
   'Run cap recall --help or cap history --help for options. Other workflows require WSL2.',
 ].join('\n');

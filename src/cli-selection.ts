@@ -1,7 +1,7 @@
 import {rmSync} from 'node:fs';
 import {captureSessionSpool} from './adapter.ts';
 import {rowsFromFile} from './session-io.ts';
-import {selectedMessages} from './save-chat.ts';
+import {referenceMessages,selectedMessages} from './save-chat.ts';
 import {usedWorkspacePaths} from './tool-paths.ts';
 import {basename} from 'node:path';
 import {clip,displayText,width,type Display} from './cli-ui.ts';
@@ -20,6 +20,27 @@ import {byteSize} from './cli-progress.ts';
 import {defaultWorkspaceMode,chatModes,fileModes,pathModes,skillModes} from './save-options.ts';
 import {deltaInventory,isProjectMetadata,workspaceFilter} from './workspace-mode.ts';
 import {assertDistributionRef} from './distribution.ts';
+import {remoteSetupNotice,incompleteHosts,selectHostNumbers,type HostList} from './history/hosts.ts';
+import {rowNumbers} from './row-numbers.ts';
+export {rowNumbers};
+
+export async function selectRecallHosts({hosts,incomplete}:HostList,view:Display){
+  const output=process.stderr;
+  if(incomplete)output.write(incompleteHosts+'\n');
+  if(!hosts.length)return [];
+  output.write(remoteSetupNotice+'\n');
+  if(view.rich && (view.columns??0)>=40){
+    const {autocompleteMultiselect}=await import('@clack/prompts');
+    return promptChoice<string[]>(signal=>autocompleteMultiselect<string>({
+      message:'Add SSH hosts to this computer (Tab to toggle, Enter with none for local only)',
+      placeholder:'Search aliases',output,signal,maxItems:10,initialValues:[],required:false,
+      options:hosts.map(value=>({value,label:value})),
+    }));
+  }
+  output.write(hosts.map((host,i)=>(i+1)+'  '+host).join('\n')+'\n');
+  const answer=await terminalAnswer('Add SSH hosts by number (1,3-5) or press Enter for this computer only: ');
+  return answer?selectHostNumbers(hosts,answer):[];
+}
 
 interface Selection {
   workspace:string;
@@ -42,7 +63,8 @@ export async function selectCliSession(options:Selection) {
       throw new Error('Selected session does not belong to the requested project');
     return selected;
   }
-  const rows=await discoverSessions(workspace,{harness,includeSkipped:true});
+  const globalRoam=!options.constrainWorkspace && (harness==='pi-roam' || !harness && selector && /@[^@]+:[1-9]\d*$/.test(selector));
+  const rows=await discoverSessions(globalRoam?undefined:workspace,{harness:globalRoam?'pi-roam':harness,includeSkipped:true});
   // Explicit IDs can also select diagnostic rows shown by --include-internal.
   if(selector!==undefined)return pickDiscovered(rows,selector);
   const main=rows.filter(isMainSession).sort((a,b)=>(b.updatedAtMs??b.completedAtMs)-(a.updatedAtMs??a.completedAtMs));
@@ -78,9 +100,11 @@ export async function selectCliSession(options:Selection) {
 
 const harnessAliases:Record<Harness,readonly string[]>={
   pi:['pi'],
+  'pi-roam':['pi-roam'],
   dsh:['dsh','deepseek-harness'],
   codex:['codex'],
   claude:['claude','claude-code'],
+  t3code:['t3code'],
   antigravity:['antigravity','ag'],
 };
 
@@ -88,7 +112,7 @@ export function pickerOptions(rows:DiscoveredSession[],columns:number){
   const prefixes=sessionPrefixes(rows);
   const normalize=(value:string)=>value.normalize('NFKC').trim().toLowerCase();
   const terms=rows.map(row=>normalize([row.harness,harnessCatalog[row.harness].displayName,
-    basename(row.workspace),row.id,row.title,row.firstMessage].join(' ')));
+    basename(row.workspace),row.id,row.nativeId,row.title,row.firstMessage].join(' ')));
   const choices=rows.map((row,i)=>{
     const id=displayText(prefixes.get(row.id)??row.id);
     const start=[(i+1)+'  '+row.harness,id,ageText(row.updatedAtMs??row.completedAtMs)].join(' · ');
@@ -156,21 +180,6 @@ export async function chooseReceiver(origin:Harness,interactive:boolean,rich=fal
     (installed.join(', ')||'none')+'. Supported: '+restorableHarnesses.join(', ')+'.');
 }
 
-export function* rowNumbers(expression:string){
-  const seen=new Set<number>();
-  for(const part of expression.split(',')){
-    const match=part.match(/^([1-9]\d*)(?:-([1-9]\d*))?$/);
-    if(!match)throw new Error('Expected session numbers or ranges such as 1,3 or 1-5');
-    const start=Number(match[1]),end=Number(match[2]??match[1]);
-    if(!Number.isSafeInteger(end)||end<start)throw new Error('Invalid session range');
-    for(let n=start;n<=end;n++){
-      if(seen.has(n))throw new Error('Duplicate session number');
-      seen.add(n);
-      yield n;
-    }
-  }
-}
-
 export async function selectMany(options:Selection,limit?:number,recent?:number){
   if(limit||options.selector){
     const rows=await cliRecentSelections(rowNumbers(options.selector??'1-'+limit));
@@ -218,9 +227,13 @@ export function previewUsedPaths(sessions:SaveOptions[]){
   const paths=new Set<string>();
   for(const options of sessions){
     options.verifySelection?.();
-    const spool=captureSessionSpool(options.harness,options.runtime,options.session,options.leaf,undefined,options.record);
+    const bridge=options.record?.bridge;
+    const spool=captureSessionSpool(bridge?.harness??options.harness,options.runtime,bridge?.session??options.session,
+      options.leaf,undefined,bridge?undefined:options.record);
     try{
-      for(const path of usedWorkspacePaths(options.workspace,selectedMessages(rowsFromFile(spool.messagesPath),options.content?.turns),options.workspaceAlias))paths.add(path);
+      for(const path of usedWorkspacePaths(options.workspace,spool.workspaceReferences
+        ?referenceMessages(spool.workspaceReferences,options.content?.turns)
+        :selectedMessages(rowsFromFile(spool.messagesPath),options.content?.turns),options.workspaceAlias))paths.add(path);
     }finally{rmSync(spool.directory,{force:true,recursive:true});}
     options.verifySelection?.();
   }
@@ -235,9 +248,11 @@ export async function customizeCapture(options:SaveOptions, sessions:SaveOptions
       options:modes.map(value=>({value,label:value,disabled:value==='git'&&defaultWorkspaceMode(options.workspace)!=='git'})),
     })) as Promise<T>;
   const content=options.content!;
-  content.chat=await choose('Chat depth',chatModes,content.chat);
-  options.workspaceMode=options.workspaceMissing?'none':await choose('Workspace mode',fileModes,options.workspaceMode as typeof fileModes[number]);
-  if(!options.workspaceMissing)content.skills=await choose('Skills and rules',skillModes,content.skills);
+  const textOnly=sessions.some(item=>item.harness==='pi-roam'||(item.harness==='t3code'&&!item.record?.bridge));
+  const historyOnly=options.workspaceMissing || sessions.some(item=>item.record?.historyOnly);
+  content.chat=textOnly?'text':await choose('Chat depth',chatModes,content.chat);
+  options.workspaceMode=historyOnly?'none':await choose('Workspace mode',fileModes,options.workspaceMode as typeof fileModes[number]);
+  content.skills=historyOnly?'none':await choose('Skills and rules',skillModes,content.skills);
   content.paths=await choose('Personal paths',pathModes,content.paths);
   if(options.workspaceMode!=='none'){
     if(options.workspaceMode==='used')options.include=[...options.include??[],...previewUsedPaths(sessions)];
@@ -278,7 +293,12 @@ export async function customizeCapture(options:SaveOptions, sessions:SaveOptions
       for(const item of sessions){item.ref=trimmed;item.newRef=false;}
     }
   }
+  for(const item of sessions){
+    item.content=content;
+    item.workspaceMode=options.workspaceMode;
+  }
   if(options.workspaceMissing)return 'Original project missing. Saving conversation history only.';
+  if(historyOnly)return 'T3 Code task folder · conversation only';
   const plan=planWorkspace({...options,estimateCAS:true,statCache:false});
   return sessions.length+' session(s) · '+byteSize(plan.workspace.selectedBytes)+' workspace · '+
     plan.workspace.excluded.length+' paths omitted · '+plan.redactions+' secrets redacted';

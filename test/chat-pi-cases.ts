@@ -57,6 +57,15 @@ export async function chatPiCases(root: string, host: PiHost, notifications: Not
   const paper=createCodexSession(source, 'Review the paper in two passes.');
   writeFileSync(join(source, 'main.tex'), 'a private source draft, never a shared resource');
   const original=host.session.sessionManager.getSessionId();
+  // No prior /cap command, global launcher, or file-based Skill is needed.
+  plan(['text']);
+  await host.session.prompt('用 cap 帮我汇总所有机器上的聊天记录，如果机器太多让我选择并确认。');
+  const first=JSON.stringify(payloads.at(-1));
+  assert(first.includes('lib/cli.js') && first.includes('recall/README.md'));
+  assert(!first.includes('sandbox_permissions'));
+  assert(first.includes('MARKER-ORCHID'));
+  assert(!first.includes('Review the paper'));
+  assert(!existsSync(join(process.env.CAPSULE_HOME!,'history')));
   const recall=await command('/cap recall --local');
   assert(recall.includes(join(process.env.CAPSULE_HOME!,'history')),recall);
   assert(!recall.includes('Review the paper'),recall);
@@ -219,6 +228,7 @@ export async function chatPiCases(root: string, host: PiHost, notifications: Not
   await command('/cap load paper-reviewer',false);
   await checkAttach('/cap load paper-reviewer --attach .');
   await checkAttach('/cap load "'+archive+'" --here');
+  await checkAttach('/cap load @"'+archive+'" --here');
 
   let downloads = 0;
   const server = createServer((request, response) => {

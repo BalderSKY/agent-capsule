@@ -3,7 +3,11 @@ import {spawnSync} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync,writeFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {grab} from '../src/chat-pull.ts';
+import {ChatSelections,grab} from '../src/chat-pull.ts';
+import {createBundle} from '../src/bundle.ts';
+import {save} from '../src/image.ts';
+import {chatCommand} from '../integrations/chat-command.ts';
+import {retainHostIO} from '../integrations/host-io.ts';
 import {discoverSessions} from '../src/session-discovery.ts';
 import {Store} from '../src/store.ts';
 
@@ -38,6 +42,66 @@ function fixture(){
     rmSync(root,{recursive:true,force:true});
   }};
 }
+
+for(const harness of ['pi','dsh'] as const)test(harness+' chat opens picked archives as files, including quoted and relative mentions',async()=>{
+  const f=fixture(),release=retainHostIO();
+  try{
+    const run=(text:string)=>chatCommand(text+' --store ../store',{
+      harness,id:'test',cwd:f.target,session:'',selections:new ChatSelections(),help:'help',activeTools:async()=>[],
+      capture:async()=>{throw new Error('Unexpected current chat capture');},
+      activate:async recovery=>({accepted:true,text:recovery.image}),
+    });
+    const {image}=save(f.store,{workspace:f.source,session:f.session,harness:'codex',workspaceMode:'none',
+      content:{chat:'full',skills:'none',paths:'keep'}});
+    const downloads=join(f.home,'Downloads');
+    mkdirSync(downloads);
+    await createBundle(f.store,image,join(downloads,'team @ draft.capsule'));
+    await createBundle(f.store,image,join(f.target,'draft.capsule'));
+    expect(await run('load @"~/Downloads/team @ draft.capsule" --attach .')).toBe(image);
+    const picked=join(downloads,"reviewer's.capsule");
+    await createBundle(f.store,image,picked);
+    expect(await run("load @~/Downloads/reviewer's.capsule --attach .")).toBe(image);
+    expect(JSON.parse(await run('inspect @draft.capsule')).id).toBe(image);
+    expect(await run('import -i @draft.capsule --ref draft-copy')).toContain('Ref draft-copy');
+    const other=save(f.store,{ref:'draft.capsule',workspace:f.source,session:f.session,harness:'codex',workspaceMode:'all',
+      content:{chat:'full',skills:'none',paths:'keep'}});
+    expect(other.image).not.toBe(image);
+    expect(await run('load @draft.capsule --attach .')).toBe(image);
+    expect(await run('load draft.capsule --attach . --on-conflict skip-workspace')).toBe(other.image);
+  }finally{release();f.close();}
+});
+
+for(const harness of ['pi','dsh'] as const)test(harness+' chat separates attachment conflicts from history import conflicts',async()=>{
+  const f=fixture(),release=retainHostIO();
+  try{
+    const run=(text:string)=>chatCommand(text,{
+      harness,id:'test',cwd:f.target,session:'',selections:new ChatSelections(),help:'help',activeTools:async()=>[],
+      capture:async()=>{throw new Error('Unexpected current chat capture');},
+      activate:async recovery=>({accepted:true,text:recovery.attachReceipt!.policy}),
+    });
+    save(f.store,{ref:'draft',workspace:f.source,session:f.session,harness:'codex',workspaceMode:'all',
+      content:{chat:'full',skills:'none',paths:'keep'}});
+    const load='load draft --store ../store --attach . --on-conflict ';
+    const file=join(f.target,'business.txt'),original=readFileSync(file,'utf8');
+    await expect(run('load draft --on-conflict fail')).rejects.toThrow('requires --attach');
+    await expect(run(load+'keep-both')).rejects.toThrow('Invalid --on-conflict');
+    await expect(run(load+'fail --into ../failed')).rejects.toThrow('Attach conflict');
+    expect(readFileSync(file,'utf8')).toBe(original);
+    expect(await run(load+'skip-workspace --into ../skipped')).toBe('skip-workspace');
+    expect(readFileSync(file,'utf8')).toBe(original);
+    expect(await run(load+'backup --into ../saved')).toBe('backup');
+    expect(readFileSync(file,'utf8')).toBe(readFileSync(join(f.source,'business.txt'),'utf8'));
+    expect(readFileSync(join(f.target,'../saved/backups/business.txt'),'utf8')).toBe(original);
+
+    await run('recall export -o before.hcapsule');
+    expect(await run('recall import @before.hcapsule')).toContain('Imported 1 sessions');
+    writeFileSync(f.session,readFileSync(f.session,'utf8').replaceAll('Synthetic review complete','Revised review'));
+    await run('recall export -o after.hcapsule');
+    for(const flag of ['fail','backup','skip-workspace'])
+      await expect(run('recall import after.hcapsule --on-conflict '+flag)).rejects.toThrow('Usage');
+    expect(await run('recall import after.hcapsule --on-conflict keep-both')).toContain('1 kept both');
+  }finally{release();f.close();}
+},15000);
 
 test('an explicit UI destination rebinds history and installs skills without replacing business files or project policy',async()=>{
   const f=fixture();
