@@ -13,7 +13,7 @@ const migration = ['indexed-migration', 'migration-paths'];
 const platform = ['host-fs', 'windows-sessions', 'windows-launchers', 'windows-rebuild'];
 
 export const posixGroups = {
-  '--quality': [...units, 'harness-adapters', 'readme', 'release-workflow', 'pr-suites'],
+  '--quality': [...units, 'harness-adapters', 'readme', 'release-workflow', 'pr-suites', 'ci-workflow'],
   '--core': [
     ...store, 'core', 'stat-cache', 'cli-workflow', 'launch-entry', 'skill-refresh', 'agent-onboarding',
   ],

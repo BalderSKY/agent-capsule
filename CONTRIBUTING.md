@@ -37,6 +37,24 @@ Build first. The build generates the Pi projection types used by TypeScript. It 
 | `bun run test` | Unit suite | Full sandboxed suite, including native tools and benchmarks |
 | `bun run test:corpus` | Use Linux or macOS | Corpus including native host checks |
 
+### Reproduce a PR check
+
+After building, run `bun run check:pr` for all five groups on your host, or run just the failing group below. On Linux and macOS the integration tests use the project sandbox. Install ripgrep and enable the system sandbox. Linux also needs `bwrap` and `socat`.
+
+| Group | Command | Linux and macOS | Windows |
+| --- | --- | --- | --- |
+| Quality | `bun run check:quality` | Static checks, units, harness boundaries, README examples and workflows | Static checks and units |
+| Core | `bun run test:core` | Store integrity, recovery, sharing, cache, CLI and onboarding | Store integrity, recovery and sharing |
+| Migration | `bun run test:migration` | Indexed sessions, paths, session formats, client matrix and portable regressions | Indexed sessions and paths |
+| History | `bun run test:history` | Collection, reads, indexing, transfers, office and web imports | Native CLI history and Skills |
+| Platform | `bun run test:platform` | Filesystem, launchers, session discovery and sandbox paths | Filesystem, launchers, session discovery and file identity |
+
+The [test lists](scripts/test-suites.ts) are shared with CI. Linux runs the groups on Node 24 and repeats History with Node 26 for SQLite compatibility. The native macOS dispatch runs the native corpus instead of the Node 26 repeat. The DSH receipt test in History needs a prepared `CAPSULE_DSH_RUNTIME` and skips when it is absent.
+
+The **PR Gate** summary lists each group and the platform jobs. A failed, cancelled, skipped or missing required result fails the gate. Check the first failing step before investigating dependent jobs marked as skipped. Local `check:pr` covers one host. The hosted checks below also exercise packaging, sandbox provisioning and cross-OS transfers.
+
+### Platform checks
+
 To exercise [native Windows migration](INSTALL.md#native-windows) locally, use Git and Node 24 after building. Run `node scripts/migration-smoke.mjs send outgoing` with a new output directory. Run `node scripts/migration-smoke.mjs receive outgoing` on the same machine or copy only that directory to a second built checkout. The fixtures use temporary profiles.
 
 CI tests the npm package in PowerShell, indexes history under long paths and runs local migrations on Windows Server 2022 and 2025 with Node 22.13.0 and 24. The Windows Server 2025 job with Node 24 publishes the Windows archives for exchange with Linux (macOS for a native dispatch). The Windows receiver also checks native Codex resume without sending a turn.
@@ -45,10 +63,10 @@ The separate `windows-rebuild` job uses a disposable Windows Server 2025 runner 
 
 The [archive smoke test](scripts/migration-smoke.mjs) covers all 16 combinations of Codex, Claude Code, Pi and DSH, including recapture. DSH checks stop at the plugin queue. Record Wine runs separately from native Windows results and distinguish reopening a conversation from sending a model turn. Keep the [benchmark matrix](docs/MIGRATION-MATRIX.md) reproducible from its frozen reports.
 
-Use Linux or macOS for the sandbox suite. Install ripgrep and enable the system sandbox. Linux also needs `bwrap` and `socat`. For the full suite, prepare the pinned runtimes with `bun run dev:setup`, build the DSH native addon and set `CAPSULE_CODEX_BIN` as described in the [regression corpus guide](test/regression-corpus/README.md) and [native CI job](.github/workflows/ci.yml).
+For the full Linux or macOS suite, prepare the pinned runtimes with `bun run dev:setup`, build the DSH native addon and set `CAPSULE_CODEX_BIN` as described in the [regression corpus guide](test/regression-corpus/README.md) and [native CI job](.github/workflows/ci.yml).
 
 ## Before opening a PR
 
-1. Rebuild and run `bun run check` and the relevant tests. Linux and macOS contributors should also run `bun run test:unit`. For changes to capture, projection or restore, run the affected sandbox cases. Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to report commands, versions, pass/fail/skip counts and platforms still awaiting verification.
+1. Rebuild and run `bun run check:pr` or run `bun run check` with the relevant tests and `bun run test:unit`. For changes to capture, projection or restore, run the affected sandbox cases. Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to report commands, versions, pass/fail/skip counts and platforms still awaiting verification.
 2. Use only synthetic data in committed tests, logs, workspaces and archives. Generate temporary directories at runtime. Check the entire diff for absolute paths, credentials and real session content. Stage new documents before running `bun run check:static` so Git-based checks include them. Require zero path findings and run `cap audit ./example.capsule` before sharing any synthetic archive. See [Security](SECURITY.md).
 3. Follow [Adding a harness](docs/ADDING-A-HARNESS.md) for adapter changes. Keep per-host behavior in [session formats](docs/session-formats/README.md). Document the exact host version and distinguish synthetic readback, native reopen and actual continuation. Update [README](README.md), [中文说明](README.zh-CN.md) and [installation instructions](INSTALL.md) when their user-facing advice changes.

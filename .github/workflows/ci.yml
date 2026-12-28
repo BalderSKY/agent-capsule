@@ -1,7 +1,7 @@
 name: Check Capsule
 on:
   push:
-    branches: [main, dev, next/1.4]
+    branches: [main, dev]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -17,8 +17,16 @@ concurrency:
 
 jobs:
   check:
+    name: Core checks (${{ inputs.native && 'macOS' || 'Linux' }})
     runs-on: ${{ inputs.native && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 25
+    outputs:
+      quality: ${{ steps.quality.outcome }}
+      core: ${{ steps.core.outcome }}
+      migration: ${{ steps.migration.outcome }}
+      history: ${{ steps.history.outcome }}
+      platform: ${{ steps.platform.outcome }}
+      extra: ${{ inputs.native && steps.native.outcome || steps.history26.outcome }}
     steps:
       - &checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -34,27 +42,45 @@ jobs:
           bun-version: 1.4.5
       - &install
         run: bun install --frozen-lockfile
+      - name: Prepare the Linux test sandbox
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v bwrap || ! command -v socat || ! command -v rg; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap socat ripgrep
+          fi
+      - name: Prepare the macOS test sandbox
+        if: runner.os == 'macOS'
+        run: command -v rg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ripgrep
       - &build
+        id: build
         name: Build from pinned sources before type checking
         env:
           CAPSULE_DEV_SETUP_SKIP_DEPS: '1'
         run: bun run build
-      - name: Check types, documentation and public paths
+      # Share one build. Keep independent failures visible without running
+      # any suite against a failed or cancelled build.
+      - name: Quality — types, docs, unit tests and harness boundaries
+        id: quality
         run: |
-          bun run check:static
+          bun run check:quality
           bun .github/release-notes.ts
-      - name: Run cross-platform unit tests
-        run: bun run test:unit
-      - &store-checks
-        name: Verify SQLite handle release, recovery and sharing
-        run: bun test test/graph-seal.test.ts test/store-maintenance.test.ts test/sharing-store.test.ts
-      - name: Test core, CLI, documented examples and session formats
-        env:
-          AGENT_GO_TEST_TMP: ${{ runner.temp }}
-        run: |
-          bun test test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/migration-modes.test.ts test/windows-launchers.test.ts test/windows-rebuild.test.ts \
-            test/core.test.ts test/cli-workflow.test.ts test/launch-entry.test.ts test/windows-sessions.test.ts \
-            test/readme.test.ts test/release-workflow.test.ts test/skill-refresh.test.ts test/session-format-smoke.test.ts
+      - name: Core — CLI, store integrity, recovery and sharing
+        id: core
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bun run test:core
+      - name: Migration — client matrix and portable regressions
+        id: migration
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bun run test:migration
+      - name: History — collection, indexing and transfers
+        id: history
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bun run test:history
+      - name: Platform — paths, launchers and file handling
+        id: platform
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bun run test:platform
 
       - &send
         name: Export synthetic sessions for the other OS
@@ -67,11 +93,20 @@ jobs:
             outgoing/images.json
           if-no-files-found: error
           retention-days: 1
+      - name: Select Node 26 for SQLite compatibility
+        if: runner.os == 'Linux'
+        uses: *setup-node
+        with:
+          node-version: '26'
+      - name: History — Node 26 SQLite and FTS5 regressions
+        id: history26
+        if: runner.os == 'Linux'
+        run: bun run test:history
       - name: Run native regressions in the macOS sandbox
+        id: native
         if: inputs.native
         shell: bash
         run: |
-          command -v rg >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install ripgrep
           npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit --no-fund pnpm@11.28.5 @openai/codex@0.135.0
           export PATH="$RUNNER_TEMP/tools/node_modules/.bin:$PATH"
           export CAPSULE_DSH_RUNTIME="$PWD/.cache/runtimes/dsh"
@@ -98,19 +133,10 @@ jobs:
       - *bun
       - *install
       - *build
-      - name: Check types, documentation, public paths and cross-platform units
-        run: bun run check
-      - name: Verify Windows paths, session selection and client discovery
-        run: bun test test/windows-sessions.test.ts test/host-fs.test.ts test/indexed-migration.test.ts test/migration-paths.test.ts test/windows-launchers.test.ts test/windows-rebuild.test.ts
-      - name: Check file replacement, streaming writes and capture revision
-        run: >-
-          bun test test/stream-files.test.ts test/session-stream.test.ts test/stat-cache.test.ts
-          -t "same-size replacement|pathname replacement|source file identity checks|source observations are versioned"
-      - *store-checks
+      - name: Windows — quality, store, migration, history and file identity
+        run: bun run check:pr
       - name: Verify packaged commands and PowerShell resume
         run: ./scripts/windows-smoke.ps1
-      - name: Verify Windows history and Skills
-        run: node test/history-windows-runner.cjs
       - *send
       - name: Restore on Windows through a batch launcher
         run: node scripts/migration-smoke.mjs receive outgoing
@@ -175,3 +201,44 @@ jobs:
           $exe = Get-ChildItem (Join-Path $tools 'node_modules/@openai') -Recurse -File -Filter codex.exe | Select-Object -First 1
           if (!$exe) { throw 'Missing native Codex executable' }
           node scripts/migration-smoke.mjs receive incoming $exe.FullName (Get-Command python.exe).Source
+
+  gate:
+    name: PR Gate
+    needs: [check, windows, windows-rebuild, exchange]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 2
+    steps:
+      # No checkout, artifact download or PR code execution in this job.
+      - name: Require successful groups and platform jobs
+        env:
+          JOBS: ${{ toJSON(needs) }}
+          EXTRA: ${{ inputs.native && 'macOS native corpus' || 'Node 26 History' }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const jobs = JSON.parse(process.env.JOBS);
+          const groups = jobs.check?.outputs ?? {};
+          const checks = [
+            ['Quality', groups.quality],
+            ['Core', groups.core],
+            ['Migration', groups.migration],
+            ['History', groups.history],
+            ['Platform', groups.platform],
+            [process.env.EXTRA, groups.extra],
+            ['Build, checks and export', jobs.check?.result],
+            ['Windows matrix', jobs.windows?.result],
+            ['Windows sandbox rebuild', jobs['windows-rebuild']?.result],
+            ['Cross-OS exchange', jobs.exchange?.result],
+          ];
+          const lines = ['## PR Gate', '', '| Check | Result |', '| --- | --- |'];
+          for (const [name, result] of checks) {
+            lines.push(`| ${name} | ${result || 'missing'} |`);
+            if (result !== 'success') {
+              fs.writeSync(2, `::error::${name} did not succeed (${result || 'missing'})\n`);
+              process.exitCode = 1;
+            }
+          }
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n');
+          NODE
