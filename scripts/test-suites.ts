@@ -1,0 +1,43 @@
+// Explicit lists keep integration tests out of the unsandboxed unit suite.
+// A PR group selects test files, never paths taken from a pull request.
+export const units = [
+  'native-replay', 'pi-roam-durable', 'claude-string-blob', 'source-only-tool-history',
+  'session-format-docs', 'cli-ui',
+];
+export const portable = [
+  'regression-corpus', 'chat-surface-matrix', 'ephemeral-workspace', 'caller-checkpoint',
+];
+
+const store = ['graph-seal', 'store-maintenance', 'sharing-store'];
+const migration = ['indexed-migration', 'migration-paths'];
+const platform = ['host-fs', 'windows-sessions', 'windows-launchers', 'windows-rebuild'];
+
+export const posixGroups = {
+  '--quality': [...units, 'harness-adapters', 'readme', 'release-workflow', 'pr-suites'],
+  '--core': [
+    ...store, 'core', 'stat-cache', 'cli-workflow', 'launch-entry', 'skill-refresh', 'agent-onboarding',
+  ],
+  '--migration': [...migration, ...portable, 'migration-modes', 'session-format-smoke'],
+  '--history': [
+    'history-collect', 'history-read', 'history-search', 'history-transfer', 'history-office', 'history-web',
+  ],
+  '--platform': [...platform, 'platform-paths'],
+};
+
+// Native Windows has no SRT corpus runner. Only run the synthetic Windows
+// cases here. The history runner also exercises the packaged Node CLI.
+export const windowsGroups = {
+  '--quality': units,
+  '--core': store,
+  '--migration': migration,
+  '--platform': platform,
+};
+
+export const windowsIdentity = {
+  cases: ['stream-files', 'session-stream', 'stat-cache'],
+  pattern: 'same-size replacement|pathname replacement|source file identity checks|source observations are versioned',
+};
+
+export function testFiles(names: string[]) {
+  return names.map(name => name + '.test.ts');
+}
