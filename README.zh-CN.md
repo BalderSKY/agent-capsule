@@ -27,7 +27,7 @@ npm install -g agent-capsule@latest && cap setup && cap doctor
 请按 https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md 安装 Agent Capsule。
 ```
 
-[原生 Windows](docs/USAGE.zh-CN.md#原生-windows) 支持聊天历史回顾，需要 Node.js 22.13+。迁移请用 WSL2。npm 预览版是 `agent-capsule@next`，体验 `next/1.4` 请[从源码构建](docs/README.md#build-from-source)。
+[原生 Windows](docs/USAGE.zh-CN.md#原生-windows) 需要 Node.js 22.13+。正式版支持聊天历史回顾。[从当前分支构建](docs/README.md#build-from-source)后，可以直接在 PowerShell 中迁移会话。npm 预览版是 `agent-capsule@next`。
 
 ## 换个客户端续聊
 

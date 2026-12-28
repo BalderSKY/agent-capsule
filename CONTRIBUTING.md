@@ -42,7 +42,15 @@ Build first. The build generates the Pi projection types used by TypeScript. It 
 | `bun run test` | Unit suite | Full sandboxed suite, including native tools and benchmarks |
 | `bun run test:corpus` | Use Linux or macOS | Corpus including native host checks |
 
-Windows support here covers source development. The installed CLI retains the [documented Windows limits](INSTALL.md). Use Linux or macOS for native handoff tests. Install ripgrep and enable the system sandbox. Linux also needs `bwrap` and `socat`. For the full suite, prepare the pinned runtimes with `bun run dev:setup`, build the DSH native addon and set `CAPSULE_CODEX_BIN` as described in the [regression corpus guide](test/regression-corpus/README.md) and [native CI job](.github/workflows/ci.yml).
+To exercise [native Windows migration](INSTALL.md#native-windows) locally, use Git and Node 24 after building. Run `node scripts/migration-smoke.mjs send outgoing` with a new output directory. Run `node scripts/migration-smoke.mjs receive outgoing` on the same machine or copy only that directory to a second built checkout. The fixtures use temporary profiles.
+
+CI tests the npm package in PowerShell, indexes history under long paths and runs local migrations on Windows Server 2022 and 2025 with Node 22.13.0 and 24. The Windows Server 2025 job with Node 24 publishes the Windows archives for exchange with Linux (macOS for a native dispatch). The Windows receiver also checks native Codex resume without sending a turn.
+
+The separate `windows-rebuild` job uses a disposable Windows Server 2025 runner and Node 24. It checks the unconfigured case, provisions the pinned SRT backend without a profile grant, runs [the synthetic rebuild test](scripts/windows-rebuild-smoke.mjs) and removes the test sandbox. To repeat the test on a prepared [Windows rebuild host](INSTALL.md#optional-native-windows-rebuild), run `node scripts/windows-rebuild-smoke.mjs`. Routine development checks require no Windows account or firewall changes.
+
+The [archive smoke test](scripts/migration-smoke.mjs) covers all 16 combinations of Codex, Claude Code, Pi and DSH, including recapture. DSH checks stop at the plugin queue. Record Wine runs separately from native Windows results and distinguish reopening a conversation from sending a model turn. Keep the [benchmark matrix](docs/MIGRATION-MATRIX.md) reproducible from its frozen reports.
+
+Use Linux or macOS for the sandbox suite. Install ripgrep and enable the system sandbox. Linux also needs `bwrap` and `socat`. For the full suite, prepare the pinned runtimes with `bun run dev:setup`, build the DSH native addon and set `CAPSULE_CODEX_BIN` as described in the [regression corpus guide](test/regression-corpus/README.md) and [native CI job](.github/workflows/ci.yml).
 
 ## Before opening a PR
 

@@ -31,16 +31,26 @@ Look for `4 turns` in the inspection summary. Follow the printed resume command 
 
 ## Native Windows
 
-With Node.js 22.13+ and npm, run these commands one at a time in PowerShell. The stable release supports history in Codex, Claude Code and Antigravity. Use WSL2 for session transfers.
+Use PowerShell, npm and Node.js 22.13+ (24 recommended). For chat history in Codex, Claude Code and Antigravity, install the stable release and set up the Skills.
 
 ```powershell
 npm.cmd install -g agent-capsule@latest
 cap.cmd setup --skills
 ```
 
-To search local chats, run `cap.cmd recall --local` and then `cap.cmd history "cache"`. Collection stores private messages in plain text. Skip `cap doctor` on native Windows. [PowerShell troubleshooting](../INSTALL.md#native-windows-history-setup)
+To search local chats, run `cap.cmd recall --local` and then `cap.cmd history "cache"`. Collection stores private messages in plain text.
 
-Builds from `next/1.4` also let you browse local sessions with `cap.cmd sessions -a` without first collecting history. Row numbers on native Windows are for display only.
+**Session transfers.** Check for `--into` in `cap.cmd load --help`. If it is missing, [build this branch](README.md#build-from-source) and [install the resulting package](../INSTALL.md#native-windows) before using the commands below. Run `cap.cmd setup` and `cap.cmd doctor` to configure and check detected clients. Use `cap.cmd sessions -a` to browse sessions across projects without collecting history first.
+
+Run the first two commands in the source project. Replace `1` with a completed session's number. Copy the archive privately to the receiver and run the last command from the folder containing it.
+
+```powershell
+cap.cmd sessions
+cap.cmd save 1 -t handoff -w all -o ..\handoff.capsule
+cap.cmd load .\handoff.capsule codex --into .\restored
+```
+
+Follow the printed PowerShell command to resume. Transfers require no WSL2 or sandbox setup. Projects that omit generated files can use [optional native sandbox rebuilds](../INSTALL.md#optional-native-windows-rebuild).
 
 ## Change computers
 

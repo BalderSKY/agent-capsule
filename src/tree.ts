@@ -1,8 +1,9 @@
+import {applyDirectoryMode,createPortableSymlink,linkSpelling,physicalBytes} from './host-fs.ts';
 import { createHash } from 'node:crypto';
 import {progress,progressTick} from './progress.ts';
 import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, posix, join, relative, resolve } from 'node:path';
 import {assertName,canonical} from './object-format.ts';
 import type {Store} from './store.ts';
 import { assertContainedLink, containedLink, portableLinkTarget, inside, relocateText, scrubJson, scrubText } from './paths.ts';
@@ -27,16 +28,27 @@ export type TreeScope = 'workspace' | 'resources' | 'git';
 interface GitLayout { root: string; directory: string; common: string }
 const gitOptions: ExecFileSyncOptionsWithStringEncoding = {encoding:'utf8',stdio:['ignore','pipe','ignore']};
 
+// Git for Windows can expand an 8.3 name or return a different case. Preserve
+// the caller's spelling only when both paths identify the same directory.
+function gitRoot(workspace:string,topLevel:string){
+  const root=realpathSync(topLevel);
+  if(process.platform!=='win32'||root===workspace)return root;
+  const requested=realpathSync(workspace);
+  if(root===requested)return root;
+  const a=statSync(root,{bigint:true}),b=statSync(requested,{bigint:true});
+  return a.ino!==0n && a.dev===b.dev && a.ino===b.ino ? requested : root;
+}
+
 export function workspaceGit(workspace: string): GitLayout | null {
   if (!existsSync(join(workspace,'.git')) && !process.env.GIT_DIR && !process.env.GIT_WORK_TREE) return null;
-  const query = (...args:string[]) => execFileSync('git',['-c','core.fsmonitor=false','-C',workspace,'rev-parse',...args],gitOptions).replace(/\n$/,'');
+  const query = (...args:string[]) => execFileSync('git',['-c','core.fsmonitor=false','-C',workspace,'rev-parse',...args],gitOptions).replace(/\r?\n$/,'');
   try {
     const fields = ['--show-toplevel','--absolute-git-dir','--git-common-dir'];
-    let paths = query(...fields).split('\n');
+    let paths = query(...fields).split(/\r?\n/);
     // A repository path may itself contain a newline; keep its exact spelling.
     if (paths.length !== fields.length) paths = fields.map(field => query(field));
     const [root,directory,common] = paths;
-    return {root:realpathSync(root),directory:realpathSync(directory),common:realpathSync(resolve(workspace,common))};
+    return {root:gitRoot(workspace,root),directory:realpathSync(directory),common:realpathSync(resolve(workspace,common))};
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('Git executable or repository path is unavailable. Fix Git access or use cap save -w none to keep the session.');
     if (existsSync(join(workspace,'.git'))) throw new Error('Unable to read workspace Git metadata. Fix Git access or use cap save -w none to keep the session.');
@@ -68,7 +80,7 @@ export function selectedPaths(absoluteRoot: string, scope: TreeScope, layout?: G
       file = record.slice(separator+1);
     }
     selected.add(file);
-    for (let dir = dirname(file); dir !== '.' && !selected.has(dir); dir = dirname(dir)) selected.add(dir);
+    for (let dir = posix.dirname(file); dir !== '.' && !selected.has(dir); dir = posix.dirname(dir)) selected.add(dir);
   }
   return selected;
 }
@@ -170,7 +182,7 @@ export function planTree(root: string, largeFileBytes: number, scope: 'workspace
           directories++; allocation=visit(path);
         } else if (kind==='file') {
           files.push({path:local,bytes:state.size});
-          allocation={logicalBytes:state.size,physicalBytes:state.blocks*512,files:1};
+          allocation={logicalBytes:state.size,physicalBytes:physicalBytes(state),files:1};
         } else if (kind==='link') {
           links++; allocation={logicalBytes:0,physicalBytes:0,files:0};
         } else throw new Error(`Unsupported file type ${local}`);
@@ -218,7 +230,7 @@ export function snapshotTree(store: Store, root: string, report: TreeReport, sco
       if (separate?.(local) || include && !include(local)) continue;
       const before = lstatSync(path, {bigint:true});
       if (allocations && before.isFile()) {
-        account(local,{logicalBytes:Number(before.size),physicalBytes:Number(before.blocks)*512,files:1});
+        account(local,{logicalBytes:Number(before.size),physicalBytes:physicalBytes(before),files:1});
       }
       const kind:PolicyKind=before.isSymbolicLink()?'link':before.isDirectory()?'directory':before.isFile()?'file':'special';
       if(kind==='directory' && historyRoot(path) || /\.(?:hcapsule|capchat)$/i.test(name)){report.excluded.push(local);continue;}
@@ -323,7 +335,11 @@ export function snapshotGit(store: Store, workspace: string, report: TreeReport,
   return overlay(shared, local, '');
 }
 
-export function restoreTree(store: Store, treeId: string, root: string, mappings: [string, string][] = [], deferredModes?: [string,number][], relocateFile?: (path: string) => boolean): void {
+export function restoreTree(store: Store, treeId: string, root: string, mappings: [string, string][] = [], deferredModes?: [string,number][],
+  options:{sourceOS?:string;relocateFile?:(path:string)=>boolean}={}): void {
+  // Windows mode bits carry a read-only flag, but no POSIX access policy.
+  // Use private, traversable directories and never infer executable files.
+  const fromWindows=options.sourceOS==='win32' && process.platform!=='win32';
   let files=0;
   progress('restore');
   const modes = deferredModes ?? [];
@@ -333,7 +349,7 @@ export function restoreTree(store: Store, treeId: string, root: string, mappings
     const tree = store.json<TreeNode>(id);
     if (tree.mode !== undefined) {
       if (!Number.isInteger(tree.mode) || tree.mode < 0 || tree.mode > 0o777) throw new Error('Invalid directory mode');
-      modes.push([directory,tree.mode]);
+      modes.push([directory,fromWindows?0o700:tree.mode]);
     }
     for (const entry of tree.entries) {
       assertName(entry.name);
@@ -345,7 +361,8 @@ export function restoreTree(store: Store, treeId: string, root: string, mappings
         links.push({ path, target: entry.target });
       } else {
         const file = store.json<FileNode>(entry.id!);
-        restoreFile(store, file, path, !relocateFile || relocateFile(relative(root, path)) ? mappings : []);
+        const local=fromWindows?{...file,mode:file.mode&0o200?0o600:0o400}:file;
+        restoreFile(store, local, path, options.relocateFile?.(linkSpelling(relative(root,path)))===false ? [] : mappings);
         progress('restore',++files);
       }
     }
@@ -354,8 +371,8 @@ export function restoreTree(store: Store, treeId: string, root: string, mappings
   // All regular files exist before links become visible.
   for (const link of links) {
     if (existsSync(link.path)) throw new Error('Duplicate symbolic link');
-    symlinkSync(link.target, link.path);
+    createPortableSymlink(link.target, link.path);
   }
   for (const link of links) assertContainedLink(root, link.path, link.target);
-  if (!deferredModes) for (const [path,mode] of modes.reverse()) chmodSync(path,mode);
+  if (!deferredModes) for (const [path,mode] of modes.reverse()) applyDirectoryMode(path,mode);
 }

@@ -27,7 +27,7 @@ Or paste this into your agent’s chat.
 Install Agent Capsule using https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md
 ```
 
-[Native Windows](docs/USAGE.md#native-windows) supports chat history with Node.js 22.13+. Use WSL2 for transfers. The npm preview is `agent-capsule@next`. [Build from source](docs/README.md#build-from-source) to try `next/1.4`.
+[Native Windows](docs/USAGE.md#native-windows) requires Node.js 22.13+. The stable release supports chat history. [Build from source](docs/README.md#build-from-source) to transfer sessions directly in PowerShell with this branch. The npm preview is `agent-capsule@next`.
 
 ## Continue in another client
 

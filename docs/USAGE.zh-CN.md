@@ -31,16 +31,26 @@ cap load ./systems-paper-reviewer.capsule --to codex --into ./review-demo
 
 ## 原生 Windows
 
-准备好 Node.js 22.13+ 和 npm，在 PowerShell 中逐行运行。正式版支持在 Codex、Claude Code 和 Antigravity 中回顾聊天记录。迁移会话请用 WSL2。
+准备好 Node.js 22.13+（推荐 24）和 npm。在 PowerShell 中安装正式版并配置 Skill，即可在 Codex、Claude Code 和 Antigravity 中回顾聊天记录。
 
 ```powershell
 npm.cmd install -g agent-capsule@latest
 cap.cmd setup --skills
 ```
 
-用 `cap.cmd recall --local` 汇总本机记录，再用 `cap.cmd history "缓存"` 搜索。汇总会以明文保存私人聊天。原生 Windows 请跳过 `cap doctor`。[PowerShell 故障排查](../INSTALL.md#native-windows-history-setup)
+用 `cap.cmd recall --local` 汇总本机记录，再用 `cap.cmd history "缓存"` 搜索。汇总会以明文保存私人聊天。
 
-从 `next/1.4` 源码构建后，还能用 `cap.cmd sessions -a` 直接列出本机会话，无需先汇总。原生 Windows 上的编号仅用于显示。
+**迁移会话。** 先检查 `cap.cmd load --help` 是否列出 `--into`。如果没有，请[从当前分支构建](README.md#build-from-source)并[安装生成的包](../INSTALL.md#native-windows)，再使用下面的命令。运行 `cap.cmd setup` 和 `cap.cmd doctor` 配置并检查本机客户端。用 `cap.cmd sessions -a` 可以跨项目浏览本机会话，无需先汇总历史。
+
+在发送端的项目目录运行前两条命令，用一条已完成会话的编号替换 `1`。将归档文件安全传到接收端，在文件所在目录运行最后一条命令。
+
+```powershell
+cap.cmd sessions
+cap.cmd save 1 -t handoff -w all -o ..\handoff.capsule
+cap.cmd load .\handoff.capsule codex --into .\restored
+```
+
+按输出的 PowerShell 命令续聊。迁移无需 WSL2 或沙箱。若项目声明了需要重新生成的文件，可另行配置[原生 Windows 沙箱重建](../INSTALL.md#optional-native-windows-rebuild)。
 
 ## 跨设备交接
 

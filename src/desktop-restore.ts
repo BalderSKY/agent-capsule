@@ -1,3 +1,4 @@
+import {publishDirectory} from './host-fs.ts';
 import {receiveT3} from './harnesses/t3code/receiver.ts';
 import {t3Provider} from './harnesses/t3code/target.ts';
 import {harnessHome} from './harnesses/catalog.ts';
@@ -21,6 +22,7 @@ import {inside} from './paths.ts';
 import type {Store} from './store.ts';
 import type {CollectionMember,Harness} from './types.ts';
 import {canonicalDirectory,worktreeRoots} from './worktree-roots.ts';
+import {windowsCodex,codexResumeArgs} from './host-locations.ts';
 import {indexCodexSession} from './codex-index.ts';
 import {registerRestoredHistory} from './restore-history.ts';
 import {assertReceivingProject,captureReceivingProject,receivingProject} from './receiving-project.ts';
@@ -111,8 +113,8 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
         if(lstatSync(source).dev===lstatSync(staging).dev)renameSync(source,workspace);
         else cpSync(source,workspace,{recursive:true,verbatimSymlinks:true,preserveTimestamps:true,mode:constants.COPYFILE_FICLONE});
         verifyDestination();
-        mkdirSync(cwd,{mode:0o700});workspaceInode=lstatSync(cwd);
-        renameSync(workspace,cwd);workspaceInode=lstatSync(cwd);
+        publishDirectory(workspace,cwd);
+        workspaceInode=lstatSync(cwd);
         rmSync(source,{recursive:true,force:true});
       }finally{rmSync(staging,{recursive:true,force:true});}
     }
@@ -163,7 +165,13 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
       published.push(publishTranscript(dependency.source,join(home,dependency.relative),home));
     published.push(publishTranscript(restored.session,destination,piDirectory??home));
     restored.session=destination;
-    if(host==='codex')progress('index');
+    if(host==='codex'){
+      if(process.platform==='win32'){
+        const launcher=windowsCodex();
+        if(launcher)restored.resumeArgv=[launcher.binary,...codexResumeArgs(launcher),sessionId];
+      }
+      progress('index');
+    }
     const result=host==='codex' ? {...restored,codexIndex:await indexCodexSession(home,sessionId,cwd,restored.codexTitle)} : restored;
     writeFileSync(join(directory,'recovery.json'),JSON.stringify(result,null,2)+'\n',{mode:0o600});
     registerRestoredHistory(result);
