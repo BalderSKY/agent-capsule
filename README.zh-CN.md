@@ -175,7 +175,7 @@ bun run test:sandbox -- "$(command -v bun)" test "$PWD/test/core.test.ts"
 npm pack --ignore-scripts
 ```
 
-需要 Bun 1.4+。构建使用[固定运行时](runtime-pins.json)，生成的包为 `agent-capsule-1.3.0.tgz`。用 `bun run dev:install` 试用本地版本。详见[发布说明](docs/RELEASING.md)。
+需要 Bun 1.4+。构建使用[固定运行时](runtime-pins.json)，生成的包为 `agent-capsule-1.3.1.tgz`。用 `bun run dev:install` 试用本地版本。详见[发布说明](docs/RELEASING.md)。
 
 </details>
 

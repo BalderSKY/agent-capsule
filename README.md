@@ -175,7 +175,7 @@ bun run test:sandbox -- "$(command -v bun)" test "$PWD/test/core.test.ts"
 npm pack --ignore-scripts
 ```
 
-Use Bun 1.4+ with the [pinned runtimes](runtime-pins.json). The package is `agent-capsule-1.3.0.tgz`. To try this checkout, run `bun run dev:install`. See the [release guide](docs/RELEASING.md).
+Use Bun 1.4+ with the [pinned runtimes](runtime-pins.json). The package is `agent-capsule-1.3.1.tgz`. To try this checkout, run `bun run dev:install`. See the [release guide](docs/RELEASING.md).
 
 </details>
 
