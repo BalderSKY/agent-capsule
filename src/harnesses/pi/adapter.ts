@@ -1,6 +1,6 @@
+import {nativeAdmission} from '../../json-admission.ts';
 import {desktopMessages} from '../../desktop-text.ts';
 import {harnessDialects} from '../tool-catalog.ts';
-import {validateVersionedLog} from '../native-json.ts';
 import {randomUUID} from 'node:crypto';
 import {dirname,join} from 'node:path';
 import {captureLinearPi} from '../../pi-linear-spool.ts';
@@ -15,7 +15,8 @@ import type {HarnessAdapter} from '../types.ts';
 
 export const piAdapter:HarnessAdapter<'pi'>={
   id:'pi', dialect:harnessDialects.pi, visibleMessages:desktopMessages,
-  captureFiles:'single-log',admission:'segment',
+  captureFiles:'single-log',
+  ...nativeAdmission('pi'),
   *files(home,_includeSkipped,context){
     const standard=bucketSessions(join(home,'sessions'),'pi');
     if(!context){yield* standard;return;}
@@ -39,10 +40,22 @@ export const piAdapter:HarnessAdapter<'pi'>={
     }
     return captureWorkerSpool('pi',session,directory,leafId,runtime);
   },
-  validateSegment:(bytes,continuation)=>validateVersionedLog(bytes,3,continuation),
   sourceId(first){if(!first.id)throw new Error('Image has no native session header');return String(first.id);},
   caller:null,
   receiver:{
+    *replay({rows,sessionId,leafId,imageId}){
+      let first=true,found=false;
+      for(const row of rows()){
+        if(first)row.id=sessionId;
+        else if(row.id===leafId)found=true;
+        first=false;
+        yield row;
+      }
+      if(!leafId)return;
+      if(!found)throw new Error('Image leaf does not exist in native history');
+      yield {type:'custom',id:`agenti-leaf-${imageId.slice(0,24)}`,parentId:leafId,
+        timestamp:'2000-01-01T00:00:00.000Z',customType:'agenti/selected-leaf',data:{leafId}};
+    },
     newId:randomUUID,useId:id=>id,project:projectPi,
     sessionPath:({sessionId})=>join('state',encodeId(sessionId)+'.jsonl'),
     desktop:{kind:'file',path:({cwd,sessionId,timestamp})=>join('sessions','--'+cwd.replace(/^[/\\]/,'').replace(/[/\\:]/g,'-')+'--',timestamp.replace(/[:.]/g,'-')+'_'+sessionId+'.jsonl')},

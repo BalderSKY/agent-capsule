@@ -23,7 +23,19 @@ export interface ReceiverLocation {
   timestamp:unknown;
 }
 
+export interface NativeReplay {
+  // Each pass starts at the original header, including the seeded DSH scan.
+  rows():Iterable<RecordValue>;
+  header:RecordValue;
+  imageId:string;
+  leafId?:string;
+  sourceId:string;
+  sessionId:string;
+}
+
 export interface NativeReceiver {
+  // A projection-only receiver also uses the View for same-host transfers.
+  replay:((input:NativeReplay)=>Iterable<RecordValue>)|null;
   project(input:ProjectionInput):Iterable<RecordValue>;
   sessionPath(location:ReceiverLocation):string;
   desktop:{kind:'plugin'}|{kind:'pi-roam'}|{kind:'file';path(location:ReceiverLocation & {timestamp:string}):string};
@@ -60,7 +72,12 @@ export interface NativeCaller {
   checkpoint(source:string,directory:string,caller:CallerCapture):string|NativePrefix;
 }
 
-export interface HarnessAdapter<H extends Harness=Harness> {
+export interface NativeAdmission {
+  admission:'segment'|'stream';
+  validateSegment(bytes:Iterable<Uint8Array>,continuation:boolean):void;
+}
+
+export interface HarnessAdapter<H extends Harness=Harness> extends NativeAdmission {
   id:H;
   dialect:ToolDialect;
   visibleMessages(rows:Iterable<RecordValue>):Iterable<RecordValue>;
@@ -71,10 +88,8 @@ export interface HarnessAdapter<H extends Harness=Harness> {
   // A host can move a session to another backend without changing the old file.
   assertSourceCurrent?(session:string,id?:string):void;
   captureFiles:'single-log'|'sidecars';
-  admission:'segment'|'stream';
   // Bind native workspace/identity to the capture even if a host supplies its own prompt view.
   nativeHeader?(header:RecordValue,workspace:string):RecordValue;
-  validateSegment(bytes:Iterable<Uint8Array>,continuation:boolean):void;
   sourceId(first:RecordValue,header:RecordValue):string;
   caller:NativeCaller|null;
   receiver:H extends 't3code'?{via:typeof import('./t3code/target.ts').t3Provider}:H extends ReceiverHarness?NativeReceiver:null;

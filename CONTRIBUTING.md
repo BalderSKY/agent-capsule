@@ -1,56 +1,59 @@
 # Contributing to Agent Capsule
 
-Contributions of bug fixes, documentation improvements, new harness integrations, and feature proposals are welcome. Before starting work, search [existing issues](https://github.com/agentcapsule/agent-capsule/issues) and open an issue to align on scope for larger changes.
+Start with the [architecture and source map](docs/ARCHITECTURE.md). Search [existing issues](https://github.com/agentcapsule/agent-capsule/issues) before proposing a larger change. The repository uses [these labels](.github/labels.yml) for triage.
 
-## Quick setup and common commands
+## Choose a base and PR target
 
-Requirements: Git, Node.js 22+, and Bun 1.4+ (CI runs Node.js 24 and Bun 1.4.5). On Linux, install `bwrap` and `socat` for sandboxed tests.
+| Work | Start from | Open the PR against |
+| --- | --- | --- |
+| 1.4 refactoring, integrations and development tooling | `upstream/next/1.4` | `next/1.4` |
+| 1.3 maintenance, including 1.3.1 and any 1.3.2 fixes | `upstream/dev` | `dev` |
+
+`main` tracks releases. Maintainers bring fixes from `dev` into `next/1.4` through reviewed sync PRs. Keep this synchronization one-way. Land shared maintenance fixes on `dev` first.
+
+Clone your fork as `origin`. Add the upstream remote once. For a 1.4 change, run the following after the collaboration branch is published.
 
 ```sh
-# 1. Install dependencies and build lib/
-bun install --frozen-lockfile
-bun run build
-
-# Or reuse cached .cache/runtimes/ without reinstalling upstream runtime deps (CI mode)
-CAPSULE_DEV_SETUP_SKIP_DEPS=1 bun run build
-
-# 2. Run the CLI from source
-bun run cap --help
-
-# 3. Run checks and tests
-bun run check          # tsc, doc/format checks, public-path audit, portable corpus
-bun run test           # full test suite
-bun run test:corpus    # full regression corpus with native host tools
+git remote add upstream https://github.com/agentcapsule/agent-capsule.git
+git fetch upstream next/1.4
+git switch --no-track -c feat/short-description upstream/next/1.4
 ```
 
-`bun run build` fetches and caches the Pi and DeepSeek Harness (DSH) source revisions pinned in [runtime-pins.json](runtime-pins.json) under `.cache/runtimes/`. Run `bun run dev:setup` to prepare those sources and their runtime dependencies separately. `lib/`, `.cache/`, and `node_modules/` are Git-ignored.
+For maintenance, substitute `dev` for `next/1.4` in both branch commands. Keep each commit focused and use Conventional Commits. Push the topic branch to your fork and select the matching upstream base in GitHub.
 
-## Branch and pull request workflow
+## Build on Windows, Linux or macOS
 
-1. Fork [agentcapsule/agent-capsule](https://github.com/agentcapsule/agent-capsule), clone your fork (`origin`), and add `upstream`:
+Install Git, Node.js 24 and Bun 1.4.5 to match [CI](.github/workflows/ci.yml). Use a short checkout path on Windows. From the repository root, run these commands in PowerShell or a POSIX shell.
 
-   ```sh
-   git remote add upstream https://github.com/agentcapsule/agent-capsule.git
-   git fetch upstream dev
-   git switch -c feat/short-description upstream/dev
-   ```
+```sh
+bun install --frozen-lockfile
+bun run build
+bun run check:static
+bun run test:unit
+```
 
-2. Keep commits focused and use Conventional Commits (for example, `fix(dsh): ...`, `feat(cli): ...`, `docs: ...`).
-3. Update user-facing documentation in sync when behavior changes—both [README.md](README.md) and [README.zh-CN.md](README.zh-CN.md), plus [INSTALL.md](INSTALL.md) when setup or upgrade steps are affected.
-4. Rebuild `lib/` and run `bun run check` plus relevant tests before pushing.
-5. Push to your fork and open a pull request targeting `agentcapsule/agent-capsule:dev` (`main` tracks releases). Use the PR template to summarize changes and report exact verification results and limitations.
+Build first. The build generates the Pi projection types used by TypeScript. It also fetches the [pinned Pi and DSH sources](runtime-pins.json) into `.cache/runtimes/`. Keep that cache, `lib/` and `node_modules/` out of commits. `bun run dev:setup --no-deps` prepares just the sources. Windows builds skip upstream host dependencies automatically. On Linux or macOS, use `CAPSULE_DEV_SETUP_SKIP_DEPS=1 bun run build` for the same source-only build.
 
-See [labels.yml](.github/labels.yml) for the triage labels used across issues and pull requests.
+| Command | Windows | Linux and macOS |
+| --- | --- | --- |
+| `bun run check:static` | TypeScript, session specifications, public links and path audit | Same |
+| `bun run test:unit` | Explicit synthetic unit suite | Same |
+| `bun run check` | Static checks and unit suite | Static checks and sandboxed portable corpus |
+| `bun run test` | Unit suite | Full sandboxed suite, including native tools and benchmarks |
+| `bun run test:corpus` | Use Linux or macOS | Corpus including native host checks |
 
-## Testing and privacy hygiene
+To exercise [native Windows migration](INSTALL.md#native-windows) locally, use Git and Node 24 after building. Run `node scripts/migration-smoke.mjs send outgoing` with a new output directory. Run `node scripts/migration-smoke.mjs receive outgoing` on the same machine or copy only that directory to a second built checkout. The fixtures use temporary profiles.
 
-- **Synthetic fixtures only**: Committed tests, fixtures, transcripts, and `.capsule` archives must use entirely synthetic sessions, workspaces, IDs, paths, and tool outputs. Never commit real user sessions, private project files, machine-specific absolute paths, or credentials.
-- **Public-path audit**: `bun run check` enforces `bun scripts/check-public-paths.ts` with zero findings. Always review your diff for leaked paths, tokens, or private content.
-- **Sandboxed execution**: Use the repository's isolated test runners and temp profiles. See the [regression corpus guide](test/regression-corpus/README.md) for reproducing incidents and when native host checks apply.
-- **Archive audit**: Run `cap audit ./example.capsule` before sharing any synthetic capsule archive. See [SECURITY.md](SECURITY.md) for privacy boundaries.
+CI tests the npm package in PowerShell, indexes history under long paths and runs local migrations on Windows Server 2022 and 2025 with Node 22.13.0 and 24. The Windows Server 2025 job with Node 24 publishes the Windows archives for exchange with Linux (macOS for a native dispatch). The Windows receiver also checks native Codex resume without sending a turn.
 
-## Adding or adapting a harness
+The separate `windows-rebuild` job uses a disposable Windows Server 2025 runner and Node 24. It checks the unconfigured case, provisions the pinned SRT backend without a profile grant, runs [the synthetic rebuild test](scripts/windows-rebuild-smoke.mjs) and removes the test sandbox. To repeat the test on a prepared [Windows rebuild host](INSTALL.md#optional-native-windows-rebuild), run `node scripts/windows-rebuild-smoke.mjs`. Routine development checks require no Windows account or firewall changes.
 
-See [Adding a harness to Capsule](docs/ADDING-A-HARNESS.md) for adapter interfaces, capability declarations, and acceptance tests, and check the [migration matrix](docs/MIGRATION-MATRIX.md) and [session-format specs](docs/session-formats/README.md) for existing coverage.
+The [archive smoke test](scripts/migration-smoke.mjs) covers all 16 combinations of Codex, Claude Code, Pi and DSH, including recapture. DSH checks stop at the plugin queue. Record Wine runs separately from native Windows results and distinguish reopening a conversation from sending a model turn. Keep the [benchmark matrix](docs/MIGRATION-MATRIX.md) reproducible from its frozen reports.
 
-When changing session discovery, capture, sanitization, or projection, update the corresponding session-format spec and state the exact harness versions and capabilities verified (including whether native reopen and continuation were exercised).
+Use Linux or macOS for the sandbox suite. Install ripgrep and enable the system sandbox. Linux also needs `bwrap` and `socat`. For the full suite, prepare the pinned runtimes with `bun run dev:setup`, build the DSH native addon and set `CAPSULE_CODEX_BIN` as described in the [regression corpus guide](test/regression-corpus/README.md) and [native CI job](.github/workflows/ci.yml).
+
+## Before opening a PR
+
+1. Rebuild and run `bun run check` and the relevant tests. Linux and macOS contributors should also run `bun run test:unit`. For changes to capture, projection or restore, run the affected sandbox cases. Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to report commands, versions, pass/fail/skip counts and platforms still awaiting verification.
+2. Use only synthetic data in committed tests, logs, workspaces and archives. Generate temporary directories at runtime. Check the entire diff for absolute paths, credentials and real session content. Stage new documents before running `bun run check:static` so Git-based checks include them. Require zero path findings and run `cap audit ./example.capsule` before sharing any synthetic archive. See [Security](SECURITY.md).
+3. Follow [Adding a harness](docs/ADDING-A-HARNESS.md) for adapter changes. Keep per-host behavior in [session formats](docs/session-formats/README.md). Document the exact host version and distinguish synthetic readback, native reopen and actual continuation. Update [README](README.md), [中文说明](README.zh-CN.md) and [installation instructions](INSTALL.md) when their user-facing advice changes.

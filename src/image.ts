@@ -1,100 +1,74 @@
+import {archiveDirectory} from './migration-paths.ts';
+import {applyDirectoryMode,publishDirectory} from './host-fs.ts';
 import {t3Delivery,t3Provider,type T3Provider} from './harnesses/t3code/target.ts';
-import {dshInheritedCount,rebindDshOwner} from './dsh-admission.ts';
 import {getHarnessAdapter,getReceiver} from './harnesses/registry.ts';
-import {assertGitDestination,captureGitState,restoreGitState} from './git-state.ts';
-import {usedWorkspacePaths} from './tool-paths.ts';
+import {assertGitDestination,restoreGitState} from './git-state.ts';
 import {progress} from './progress.ts';
 import {requireReceiver} from './harnesses/catalog.ts';
-import {desktopMessages,humanInput} from './desktop-text.ts';
+import {restoreSource} from './restore-source.ts';
 import type {CallerCapture} from './caller-checkpoint.ts';
 import {missingWorkspaceNote} from './save-boundary.ts';
-import {canonicalDirectory,worktreeRoots,workspaceMissing} from './worktree-roots.ts';
+import {workspaceMissing} from './worktree-roots.ts';
 import {verifiedVersions,versionTier} from './harness-compatibility.ts';
-import {WorkspaceCheckpoint,capturedTotals,totalDifference} from './workspace-checkpoint.ts';
-import {relocateClaudeRow,rewriteClaudeArchive} from './claude-transcript.ts';
-import {claudeThreadTitle,claudeVisibility} from './claude-checkpoint.ts';
-import {insertCodexReceiverContext,inspectCodexReceiverCheckpoint,isolatedCodexDestination,validateCodexRow} from './codex-rollout.ts';
+import {captureWorkspace, type WorkspaceCaptureOptions} from './workspace-capture.ts';
+import {claudeThreadTitle} from './claude-checkpoint.ts';
+import {isolatedCodexDestination} from './codex-rollout.ts';
 import {withStoreActivity} from './store-activity.ts';
 import {withSourceStatCache, type SourceStatCache, type StatCacheStats} from './stat-cache.ts';
-import {codexReceiverMetadata,codexReceiverRows,repairCodexReasoningRows} from './codex-receiver.ts';
-import {codexHasHistoryBase,codexLineageDescriptor,restoreCodexLineage,storeCodexLineageArtifacts,validateCodexLineageArchive,type CodexSourceDependency,type CodexRestoredDependency} from './codex-lineage.ts';
+import {codexImportFlags,codexOutput,stageCodexLineage} from './harnesses/codex/restore.ts';
+import {codexHasHistoryBase,codexLineageDescriptor,storeCodexLineageArtifacts,validateCodexLineageArchive,type CodexSourceDependency,type CodexRestoredDependency} from './codex-lineage.ts';
 import {captureExternalServices} from './external-services.ts';
 import {attachRoot, bootstrapResources, overlay, type ConflictAction,type AttachReceipt} from './attach.ts';
 import {roamOptions} from './harnesses/pi-roam/adapter.ts';
 import {referenceMessages,withEvidence} from './save-chat.ts';
 import {finishContent,savedTitle} from './save-content.ts';
-import {captureSkills,readSkills} from './save-skills.ts';
-import {defaultWorkspaceMode,type SaveContent} from './save-options.ts';
-import {isProjectMetadata,projectSelection,projectMetadata,instructions,deltaInventory,workspaceFilter, metadataChildren, skillsOnly, skillResources, type WorkspaceMode} from './workspace-mode.ts';
+import type {SaveContent} from './save-options.ts';
+import {instructions, skillsOnly} from './workspace-mode.ts';
+import {resourceRoot as portableResources} from './portable-paths.ts';
 import {platformTransition, appendPlatformNotice} from './platform.ts';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstatSync,realpathSync,rmdirSync, chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { Store, canonical } from './store.ts';
+import { realpathSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import {canonical} from './object-format.ts';
+import type {Store} from './store.ts';
 import {selectedThread} from './harnesses/t3code/adapter.ts';
 import { captureSessionSpool } from './adapter.ts';
 import {applyMessagePositions} from './session-spool.ts';
 import { spoolContextFile } from './context-spool.ts';
 import { convertSessionRows } from './convert-stream.ts';
-import { SessionCheckpoint, type SessionPlane } from './session-cache.ts';
-import { stamp, assertStamp, fileBuffers, jsonLines, rowsFromFile, stringRows, verifiedObjectBuffers, writeAll, writeJsonRows } from './session-io.ts';
+import {SessionCheckpoint} from './session-cache.ts';
+import {writeSessionPlane, type SessionPlane, type CaptureRecords} from './session-plane.ts';
+export type {CaptureRecords} from './session-plane.ts';
+import {nativeBytes} from './native-objects.ts';
+import { stamp, assertStamp, fileBuffers, rowsFromFile, stringRows, writeAll, writeJsonRows } from './session-io.ts';
 import { validatePolicyManifest, verifyReference, type PolicyManifest } from './policy.ts';
-import { inside, relocate, scrubJson, scrubCodexRecord, scrubText } from './paths.ts';
-import { restoreTree, snapshotGit, snapshotTree, workspaceGit } from './tree.ts';
+import { inside, relocate } from './paths.ts';
+import { restoreTree, snapshotTree, type TreeReport } from './tree.ts';
 import {collectionSummary,type Collection,type CollectionMember} from './types.ts';
 import type { Capture, Harness, Image, Json, RecordValue } from './types.ts';
 import {targetBuiltinTools, type ToolHandoff} from './dialect-stream.ts';
-import {claudeTodoState,foldMigrationState} from './migration-state.ts';
-import {ToolProvenanceCollector} from './tool-provenance.ts';
 import {hasRestoredHistory,registerRestoredHistory} from './restore-history.ts';
 
-export interface SaveOptions {
-  content?:SaveContent;
+export interface SaveOptions extends WorkspaceCaptureOptions {
   implicitChat?:boolean;
+  workspaceMissing?:boolean;
   share?:boolean;
   protectText?:boolean;
-  includeEphemeral?:boolean;
-  strictSymlinks?:boolean;
   activeCaller?:CallerCapture;
   record?:import('./harnesses/types.ts').SessionRecord;
   /** Verify an auto-selected session still matches the closed generation the caller inspected. */
   verifySelection?: () => void;
-  statCache?: boolean;
   harness: Harness;
   runtime?: string;
-  workspaceMode?: WorkspaceMode;
-  workspaceMissing?:boolean;
-  /** Bind the current local project, probing only known instruction and skill paths. */
-  localHandoff?: boolean;
-  include?: string[];
-  exclude?: string[];
   newRef?:boolean;
   session: string;
   workspace: string;
-  /** Absolute cwd spelling from the admitted native session when it used a workspace symlink. */
-  workspaceAlias?: string;
-  resources?: string;
-  ref?: string;
   parent?: string;
   view?: string;
   leaf?: string;
 }
 
-export interface CaptureRecords {
-  harness: Harness;
-  harnessVersion: string;
-  nativeExtensions?: import('./harness-compatibility.ts').NativeExtension[];
-  native: Iterable<Json>;
-  header: RecordValue;
-  messages: Iterable<Json>;
-  model: RecordValue;
-  notes: string[];
-  leafId?: string;
-  verifySource?: () => void;
-}
-
-type CaptureOptions = Pick<SaveOptions, 'protectText' | 'share' | 'record' | 'content' | 'localHandoff' | 'session' | 'workspace' | 'workspaceAlias' | 'resources' | 'ref' | 'parent' | 'workspaceMode' | 'workspaceMissing' | 'newRef' | 'include' | 'exclude' | 'statCache' | 'includeEphemeral' | 'strictSymlinks'>;
+type CaptureOptions = WorkspaceCaptureOptions & Pick<SaveOptions, 'workspaceMissing' | 'protectText' | 'share' | 'record' | 'session' | 'workspace' | 'parent' | 'newRef'>;
 type CacheResult = 'hit'|'miss'|'off';
 
 // A deleted project's recorded path is retained only for matching and relocation.
@@ -219,7 +193,7 @@ function nativeInput(store:Store,options:SaveOptions){
   return {prepare,verify,remember};
 }
 
-interface MemberInput {
+export interface MemberInput {
   options:SaveOptions;
   title:string;
   updatedAtMs:number;
@@ -339,7 +313,7 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   const expected = options.ref ? store.readRef(options.ref) : undefined;
   if (inside(cwd, store.root)) throw new Error('Image store must be outside captured workspace');
   if (options.resources && inside(resolve(options.resources), store.root)) throw new Error('Store must be outside resources');
-  const report: Image['redactions'] & {policyManifest?:PolicyManifest;includeEphemeral?:boolean;strictSymlinks?:boolean} = {
+  const report: TreeReport = {
     count:0, excluded:[], includeEphemeral:options.includeEphemeral, strictSymlinks:options.strictSymlinks,
   };
   if(options.newRef && expected)throw new Error('Ref changed concurrently');
@@ -347,101 +321,17 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   if(options.workspaceMissing)for(const item of planes??[plane])item.notes.push(missingWorkspaceNote);
   report.count += plane.redactions;
   if(plane.artifactExclusions)report.excluded.push(...plane.artifactExclusions);
-  const mode = options.workspaceMode ?? (options.content?defaultWorkspaceMode(cwd):'full');
-  const evidence=<T>(read:(messages:Iterable<RecordValue>)=>T)=>
-    (planes??[plane]).map(session=>withEvidence(store,session,options,read));
-  const used=mode==='used'?(planes??[plane]).flatMap(session=>session.workspaceReferences
-    ? usedWorkspacePaths(cwd,referenceMessages(session.workspaceReferences,options.content?.turns),alias)
-    : withEvidence(store,session,options,rows=>usedWorkspacePaths(cwd,rows,alias))):[];
-  const inventory=mode==='git'?deltaInventory(cwd,options.includeEphemeral):undefined;
-  const include = workspaceFilter(mode,[...options.include??[],...used],options.exclude,inventory,!!options.content);
-  if (options.localHandoff && mode !== 'none')
-    throw new Error('An in-place handoff requires workspace mode none');
-  let layout = null;
-  if(mode!=='none')progress('workspace');
-  let canSelectProjectSkills = !historyOnly;
-  if (!options.localHandoff && !historyOnly) {
-    try { layout = workspaceGit(cwd); }
-    catch (error) {
-      if (mode !== 'none'||options.include?.length) throw error;
-      // Without Git's exclude rules even a file inside a skill folder might be private.
-      canSelectProjectSkills = false;
-      plane.notes.push('Session captured without project skills because Git could not verify workspace exclusions.');
-    }
-  }
-  const checkpoint=options.ref && mode==='full' && !options.exclude?.length && !options.strictSymlinks && !options.includeEphemeral && options.statCache!==false && !cache.stats.unavailable
-    ? WorkspaceCheckpoint.observe(store,cwd,layout,options.ref,expected) : undefined;
-  const reused=checkpoint?.read(expected,cache);
-  if (!reused) cache.witness=checkpoint?.witness;
-  const startWorkspace=capturedTotals(cache.stats);
-  const workspaceId=mode==='none' && !options.include?.length ? store.putJson({kind:'tree',entries:[]}) : reused?.patch?.id ?? reused?.image.workspace ?? snapshotTree(store,cwd,report,'workspace',(mode==='full'||mode==='all')&&!options.exclude?.length?undefined:include,cache,layout,inventory??checkpoint?.gitInventory,undefined,options.content?isProjectMetadata:undefined);
-  if(reused) {
-    report.count+=reused.workspace.count+(reused.patch?.redactions ?? 0);
-    for(const path of reused.workspaceExcluded) report.excluded.push(path);
-    cache.stats.hits+=reused.workspace.files-(reused.patch?.files ?? 0);
-    if (reused.patch) {
-      cache.stats.patchedFiles=reused.patch.files;
-      cache.stats.misses+=reused.patch.files;
-    }
-    cache.stats.sourceBytesReused+=reused.workspace.bytes-(reused.patch?.bytes ?? 0);
-    cache.stats.sourceLogicalBytes+=reused.workspace.bytes;
-  }
-  const workspaceCounts={...totalDifference(startWorkspace,capturedTotals(cache.stats)),
-    count:report.count-plane.redactions,excluded:report.excluded.length};
-  cache.witness=undefined;
-  const resourcePath = options.resources ? resolve(options.resources) : undefined;
-  let resourcesId:string|undefined,globalSkills:string[]|undefined;
-  if(options.content){
-    if(options.content.skills!=='none'){
-      const select=projectSelection(options.exclude);
-      const metadata=canSelectProjectSkills
-        ?snapshotTree(store,cwd,report,'workspace',select,cache,layout,inventory,prefix=>metadataChildren(prefix,true))
-        :store.putJson({kind:'tree',entries:[]});
-      const extra=resourcePath&&resourcePath!==cwd
-        ?mode==='all'?snapshotTree(store,resourcePath,report,'resources',undefined,cache)
-          :snapshotTree(store,resourcePath,report,'resources',select,cache,null,undefined,prefix=>metadataChildren(prefix,true)):undefined;
-      const global=new Map<string,string>();
-      if(options.content.skills==='auto'){
-        const accept=workspaceFilter('all',[],options.exclude);
-        for(const skills of evidence(rows=>readSkills(rows,cwd)))
-          for(const [name,path] of skills)if(accept('skills/'+name))global.set(name,path);
-      }
-      ({resources:resourcesId,globalSkills}=captureSkills(store,metadata,extra,global,report,mode==='all'));
-    }
-  }else if (options.localHandoff) {
-    const admitted=(path:string)=>skillsOnly(path)||instructions.includes(path);
-    const metadata=snapshotTree(store,cwd,report,'workspace',admitted,cache,null,undefined,prefix=>metadataChildren(prefix,resourcePath===cwd));
-    const extra=resourcePath && resourcePath!==cwd
-      ? snapshotTree(store,resourcePath,report,'resources',admitted,cache,null,undefined,prefix=>metadataChildren(prefix,true))
-      : resourcePath===cwd ? metadata : undefined;
-    resourcesId=skillResources(store,metadata,extra,true);
-  } else {
-    resourcesId=resourcePath?snapshotTree(store,resourcePath,report,'resources',mode==='full'?undefined:skillsOnly,cache):undefined;
-    if (mode==='none' && canSelectProjectSkills) {
-      const projectSkills=snapshotTree(store,cwd,report,'workspace',skillsOnly,cache,layout);
-      resourcesId=skillResources(store,projectSkills,resourcesId);
-    }
-  }
-  const startGit=capturedTotals(cache.stats), beforeGitRedactions=report.count, beforeGitExcluded=report.excluded.length;
-  if (!reused) cache.witness=checkpoint?.witness;
-  const gitExclude=options.content?.skills==='none'?[...options.exclude??[],...projectMetadata]:options.exclude;
-  const requireHead=!!options.content&&(!!gitExclude?.length||options.content.paths!=='keep');
-  const checkpointGit=mode==='git'?captureGitState(store,cwd,report,gitExclude,requireHead):undefined;
-  const git = reused ? reused.image.git : mode==='full' ? snapshotGit(store,cwd,report,cache,layout) : checkpointGit?.tree;
-  if(reused) {
-    report.count+=reused.git.count;
-    for(const path of reused.gitExcluded) report.excluded.push(path);
-    cache.stats.hits+=reused.git.files;
-    cache.stats.sourceBytesReused+=reused.git.bytes;
-    cache.stats.sourceLogicalBytes+=reused.git.bytes;
-  }
-  const gitCounts={...totalDifference(startGit,capturedTotals(cache.stats)),
-    count:report.count-beforeGitRedactions,excluded:report.excluded.length-beforeGitExcluded};
+  const evidence = <T>(purpose: 'files' | 'skills', read: (messages: Iterable<RecordValue>) => T) =>
+    (planes ?? [plane]).map(session => purpose === 'files' && session.workspaceReferences
+      ? read(referenceMessages(session.workspaceReferences, options.content?.turns))
+      : withEvidence(store, session, options, read));
+  const project = captureWorkspace(store, options, {cwd, historyOnly, expected, report, notes: plane.notes, cache, evidence});
+  const {mode, workspaceId, resourcePath, resourcesId, globalSkills, git, gitState, reusedImage} = project;
   progress('verify');
   verify();
   verifyAlias();
-  const previous = expected && mode==='full' && !store.collection(expected) ? reused?.image ?? store.image(expected) : undefined;
-  const policy = reused ? reused.image.policy : report.policyManifest
+  const previous = expected && mode==='full' && !store.collection(expected) ? reusedImage ?? store.image(expected) : undefined;
+  const policy = reusedImage ? reusedImage.policy : report.policyManifest
     ? savePolicy(store, report.policyManifest, previous?.cwd === cwd ? previous : undefined)
     : undefined;
   const parent=options.parent && (mode==='full' || options.localHandoff) ? store.resolve(options.parent) : previous ? expected : undefined;
@@ -449,11 +339,11 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
     ...(options.content?{content:options.content,globalSkills}:{}),
     ...(externalServices?.length && (!options.content||mode!=='none') ? {externalServices} : {}),
     kind: 'image', version: 1, platform:{os:process.platform, arch:process.arch}, harness:plane.harness, harnessVersion:plane.harnessVersion, cwd,
-    ...(resourcesId ? { resourceRoot: mode!=='full' && (!resourcePath || resourcePath===cwd)?'/agent-go/resources':resourcePath!, resources: resourcesId } : {}),
+    ...(resourcesId ? { resourceRoot: mode!=='full' && (!resourcePath || resourcePath===cwd)?portableResources:resourcePath!, resources: resourcesId } : {}),
     ...(mode!=='full'?{workspaceMode:mode}:{}),
     ...(plane.nativeExtensions ? {nativeExtensions:plane.nativeExtensions} : {}),
     ...(plane.artifacts?{artifacts:plane.artifacts}:{}),
-    ...(checkpointGit?{gitState:checkpointGit.state}:{}),
+    ...(gitState?{gitState}:{}),
     workspace: workspaceId, native:plane.native, ...(git ? { git } : {}), ...(policy ? {policy} : {}),
     view:plane.view,
     ...(parent ? {parent} : {}),
@@ -477,111 +367,9 @@ function savePreparedActive(store: Store, options: CaptureOptions, cache: Source
   // In-place imports use loose, verified objects. Build transport seals only when distributing.
   else if(options.localHandoff) store.reachable(id);
   else store.validateReachable(id);
-  if(checkpoint && !cache.stats.unavailable && (!reused || id!==expected)) {
-    try { checkpoint.remember(id,workspaceCounts,gitCounts); } catch { /* The published image owns its complete state. */ }
-  }
-  const workspaceCache:CacheResult = reused && !reused.patch ? 'hit' : checkpoint ? 'miss' : 'off';
+  const workspaceCache = project.remember(id);
   return { image: id, report: image.redactions, notes: image.notes, statCache:cache.stats,workspaceCache };
 
-}
-
-function writeSessionPlane(store: Store, capture: CaptureRecords, options: CaptureOptions): SessionPlane {
-  const cwd = resolve(options.workspace), alias = options.workspaceAlias;
-  let redactions = 0;
-  const native: string[] = [];
-  const target = 1024 * 1024;
-  let segment: Buffer | undefined;
-  let records = 0;
-  let bytes = 0;
-  const flush = () => {
-    if (segment && bytes) native.push(store.put(segment.subarray(0,bytes)));
-    records = 0;
-    bytes = 0;
-  };
-  function scrub(value:Json):Json {
-    const result=(capture.harness==='codex'?scrubCodexRecord:scrubJson)(value);
-    redactions+=result.count;
-    return result.value;
-  }
-  const sanitizedRows=capture.harness==='claude'
-    ? rewriteClaudeArchive(capture.native as Iterable<RecordValue>,r=>scrub(r) as RecordValue)
-    : (function*(){for(const row of capture.native) yield scrub(row);})();
-  let relatedDesktopRoots:string[]=[];
-  for (const row of sanitizedRows) {
-    if(capture.harness==='codex' && !native.length && !records && row && typeof row==='object' && !Array.isArray(row) && row.type==='session_meta'){
-      const declared=(row.payload as RecordValue).runtime_workspace_roots;
-      if(Array.isArray(declared) && declared.length){
-        const roots=worktreeRoots(cwd);
-        relatedDesktopRoots=declared.filter((path):path is string=>typeof path==='string' && path!==cwd && roots.has(canonicalDirectory(path)??''));
-      }
-    }
-    const line = JSON.stringify(row) + '\n';
-    const length = Buffer.byteLength(line);
-    if (records >= 64 || bytes + length > target) flush();
-    if (length > target) {
-      // Native v1 segments are record-aligned. A single large record is
-      // streamed through the file importer without a second record-sized buffer.
-      const directory = mkdtempSync(join(tmpdir(), 'agent-go-segments-'));
-      try {
-        const path = join(directory,'segment.jsonl');
-        const fd = openSync(path,'wx',0o600);
-        try {
-          for (let start=0; start<line.length;) {
-            let end=Math.min(start+32*1024,line.length);
-            const last=line.charCodeAt(end-1);
-            if (end<line.length && last>=0xd800 && last<=0xdbff) end--;
-            writeAll(fd,line.slice(start,end));
-            start=end;
-          }
-        } finally { closeSync(fd); }
-        native.push(store.putFile(path));
-      } finally { rmSync(directory,{recursive:true,force:true}); }
-    } else {
-      segment ??= Buffer.allocUnsafe(target);
-      bytes += segment.write(line,bytes,length,'utf8');
-      records++;
-    }
-  }
-  flush();
-  const sourceEnvironment = capture.header.agentGoEnvironment;
-  const environment: RecordValue = sourceEnvironment && typeof sourceEnvironment === 'object' && !Array.isArray(sourceEnvironment)
-    ? {...sourceEnvironment} : {version:1, home:process.env.HOME||homedir()};
-  // Only a locally verified path may become a relocation root, including with an explicit prompt view.
-  delete environment.relatedDesktopRoots;
-  if(relatedDesktopRoots.length)environment.relatedDesktopRoots=relatedDesktopRoots;
-  delete environment.workspaceAlias;
-  if (alias !== undefined && alias !== cwd) environment.workspaceAlias = alias;
-  const cleanHeader = scrubJson({...capture.header,agentGoEnvironment:environment});
-  redactions += cleanHeader.count;
-  const cleanModel = scrubJson(capture.model);
-  redactions += cleanModel.count;
-  // Prompt sections and tool-schema properties have meaningful insertion order.
-  const putView = (value: Json) => store.put(Buffer.from(JSON.stringify(value)));
-  const viewMessages: string[] = [];
-  const hiddenUserRows:number[]=[];
-  const summaryRows:number[]=[];
-  const provenance = new ToolProvenanceCollector(capture.harness,cleanHeader.value as RecordValue);
-  for (const message of capture.messages) {
-    let input=message;
-    if(input && typeof input==='object' && !Array.isArray(input) && input.role==='user' &&
-      (input.capsuleHostContext===true || input.capsuleCompactionContext===true)){
-      (input.capsuleCompactionContext===true ? summaryRows : hiddenUserRows).push(viewMessages.length);
-      const {capsuleHostContext,capsuleCompactionContext,...wire}=input;
-      input=wire;
-    }
-    const clean = (capture.harness==='codex'?scrubCodexRecord:scrubJson)(input);
-    redactions += clean.count;
-    provenance.visit(clean.value);
-    viewMessages.push(putView(clean.value));
-    progress('messages',viewMessages.length);
-  }
-  const header = cleanHeader.value as RecordValue;
-  const dialect = provenance.finish(header.agentGoToolDialect);
-  if (dialect !== undefined) header.agentGoToolDialect = dialect;
-  return {harness:capture.harness,harnessVersion:capture.harnessVersion,notes:capture.notes,leafId:capture.leafId,
-    ...(capture.nativeExtensions ? {nativeExtensions:capture.nativeExtensions} : {}),
-    native,view:{header:putView(cleanHeader.value),messages:viewMessages,...(hiddenUserRows.length ? {hiddenUserRows} : {}),
-      ...(summaryRows.length ? {summaryRows} : {}),model:putView(cleanModel.value)},redactions};
 }
 
 export function fork(store: Store, imageOrRef: string, ref?: string) {
@@ -659,7 +447,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const environment = sourceHead.agentGoEnvironment as RecordValue|undefined;
   if (environment?.version === 1 && environment.workspaceAlias !== undefined) {
     const alias = environment.workspaceAlias;
-    if (typeof alias !== 'string' || !isAbsolute(alias) || dirname(alias) === alias)
+    if (typeof alias !== 'string' || !archiveDirectory(alias))
       throw new Error('Invalid workspace alias in captured environment');
     if (alias !== image.cwd) mappings.push([alias, cwd]);
   }
@@ -667,89 +455,17 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     mappings.push([sourceHead.agentGoCodexHome,desktop?.home ?? join(into,'state','codex')]);
   }
   const claude=sourceHead.agentGoClaude as RecordValue|undefined;
-  if (image.harness==='claude' && harness==='claude' && typeof claude?.config==='string' && isAbsolute(claude.config) && dirname(claude.config)!==claude.config)
+  if (image.harness==='claude' && harness==='claude' && typeof claude?.config==='string' && archiveDirectory(claude.config))
     mappings.push([claude.config,desktop?.home ?? join(into,'state','claude')]);
   const head = relocate(sourceHead, mappings) as RecordValue;
   const sourceHome = environment?.version===1&&typeof environment.home==='string'?environment.home:undefined;
   const crossHarness = harness !== image.harness;
   progress(crossHarness?'convert':'write');
-  const hiddenRows=new Set(crossHarness ? image.view.hiddenUserRows : []);
-  const summaries=new Set(crossHarness || harness==='pi-roam' ? image.view.summaryRows : []);
-  function* storedMessages(){
-    for(const [index,id] of image.view.messages.entries()){
-      const message=store.json<RecordValue>(id);
-      if(hiddenRows.has(index)){
-        if(message.role!=='user')throw new Error('Hidden view position is not a user message');
-        continue;
-      }
-      const relocated=relocate(message,mappings) as RecordValue;
-      if(summaries.has(index)){
-        if(message.role!=='user')throw new Error('Summary view position is not a user message');
-        relocated.capsuleCompactionContext=true;
-      }
-      yield relocated;
-    }
-  }
-  const model = store.json<RecordValue>(image.view.model);
+  const {messages,model,nativeRows,codexReceiverCheckpoint,migrationState}=restoreSource(store,image,sourceHead,harness,mappings,!!lineage);
   const platform = platformTransition(image.platform);
   const changes: string[] = platform.notice ? [platform.notice] : [];
-  let declaredDesktopCwd:string|undefined;
-  const nativeRows = function* (): Generator<RecordValue> {
-    const chunks = function* (): Generator<Buffer> {
-      for (const chunk of image.native) yield* verifiedObjectBuffers(store.objectPath(chunk), chunk);
-    };
-    // Legacy v1 permitted arbitrarily large individual records. Their reader
-    // remains bounded by that largest record, while new worker input has a limit.
-    if (image.harness==='claude') {
-      // Foreign bookkeeping reads the verified source archive; its canonical
-      // view is relocated separately before unsigned projection. Native replay
-      // relocates ordinary fields while retaining attested blocks verbatim.
-      yield* rewriteClaudeArchive(jsonLines(chunks()),r=>crossHarness?r:relocateClaudeRow(r,mappings));
-      return;
-    }
-    let first=true;
-    for (const row of jsonLines(chunks(), image.harness==='codex'?undefined:Infinity)) {
-      if(image.harness==='codex'){
-        const payload=validateCodexRow(row,first,!!lineage);
-        // Desktop can record a separate controller cwd. When the captured project
-        // is explicitly a runtime root, bind the resumed host's cwd to that root.
-        if(first && payload.cwd!==image.cwd && Array.isArray(payload.runtime_workspace_roots)
-          && payload.runtime_workspace_roots.includes(image.cwd) && typeof payload.cwd==='string')declaredDesktopCwd=payload.cwd;
-        if(harness==='codex' && (first||row.type==='turn_context') && Array.isArray(payload.runtime_workspace_roots)
-          && Array.isArray(environment?.relatedDesktopRoots)){
-          const related=new Set(environment.relatedDesktopRoots);
-          payload.runtime_workspace_roots=[...new Set(payload.runtime_workspace_roots.map(path=>related.has(path)?image.cwd:path))];
-        }
-        if(harness==='codex' && declaredDesktopCwd && payload.cwd===declaredDesktopCwd && (first||row.type==='turn_context'))
-          payload.cwd=image.cwd;
-      }
-      first=false;
-      yield relocate(row, mappings) as RecordValue;
-    }
-  };
-  // Read the complete immutable source before adding receiver context. A stale
-  // seal cannot authorize an unfinished source tail or replace a real later turn.
-  const codexReceiverCheckpoint=image.harness==='codex'&&!lineage?inspectCodexReceiverCheckpoint(nativeRows()):undefined;
-  const claudeDisplay=crossHarness && image.harness==='claude' ? claudeVisibility(nativeRows,storedMessages,sourceHead) : undefined;
-  const messages=()=>{
-    const rows=storedMessages();
-    if(!crossHarness)return rows;
-    return desktopMessages(claudeDisplay?claudeDisplay(rows):rows);
-  };
-  let codexImportedContextOnly=false;
-  let codexGeneratedCheckpoint=false;
-  if(desktop&&crossHarness&&harness==='codex'){
-    let summary=false,human=false;
-    // This immutable source-view pass does not run conversion or mutate the
-    // handoff's tool-map/changes collectors. The projector can place a display
-    // copy next to its summary instead of appending a separate UI turn.
-    for(const message of messages())if(message.role==='user'){
-      if(message.capsuleCompactionContext===true)summary=true;
-      else if(humanInput(message.content)){human=true;break;}
-    }
-    codexImportedContextOnly=summary&&!human;
-    codexGeneratedCheckpoint=summary||human;
-  }
+  const {codexImportedContextOnly,codexGeneratedCheckpoint}=desktop&&crossHarness&&harness==='codex'
+    ?codexImportFlags(messages()):{codexImportedContextOnly:false,codexGeneratedCheckpoint:false};
   const probe = nativeRows();
   let nativeHeader: RecordValue;
   try {
@@ -760,7 +476,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const sourceId = getHarnessAdapter(image.harness).sourceId(nativeHeader,sourceHead);
   const requestedId = desktop?.sessionId ?? (options.freshSession ? receiver.newId() : attached ? randomUUID() : image.branch ?? sourceId);
   const sessionId = receiver.useId(requestedId);
-  const state = !crossHarness || harness==='pi-roam' ? undefined : image.harness==='claude' ? claudeTodoState(messages(),nativeRows) : foldMigrationState(nativeRows,image.harness,image.leafId);
+  const state=migrationState();
   const handoff: ToolHandoff | undefined = crossHarness ? {
     version:1,sourceHarness:image.harness,targetHarness:harness,workspace:cwd,
     rewriteBuiltins:options.rewriteBuiltins!==false,availableTargetTools:targetBuiltinTools(harness,options.availableTargetTools),
@@ -776,46 +492,15 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   const sourceCustomTools = Array.isArray(provenance?.custom) ? provenance.custom.map(String) : undefined;
   if (crossHarness && !provenance) changes.push('Source tool dialect inferred from the pinned harness and each historical argument schema.');
   const restoredRows = function* (): Generator<RecordValue> {
-    if (harness !== image.harness || harness==='pi-roam') {
-      yield* convertSessionRows(head, messages(), model, harness, cwd, sessionId, changes,
-        {...options,desktopImportTime:desktop?.timestamp,codexImportedContextOnly,sourceHarness:image.harness,sourceBuiltinTools,sourceCustomTools,
-          sourceToolProvenance:typeof provenance?.provenance==='string'?provenance.provenance:undefined,
-          sourceArchive:'source-native.jsonl',artifactRoot:image.artifacts?join(staging,'artifacts'):undefined,
-          sourceCwd:image.cwd,sourceHome,pathMappings:mappings,state,handoff});
+    if(!crossHarness && receiver.replay){
+      yield* receiver.replay({rows:nativeRows,header:nativeHeader,imageId:id,leafId:image.leafId,sourceId,sessionId});
       return;
     }
-    if (harness==='claude') {
-      for (const row of nativeRows()){
-        // Receiver permissions and undo history belong to the receiving profile.
-        if(['permission-mode','file-history-snapshot','file-history-delta'].includes(String(row.type)))continue;
-        yield {...row,sessionId,...(row.session_id===sourceId?{session_id:sessionId}:{})};
-      }
-      return;
-    }
-    const rebind=harness==='dsh' && sourceId!==sessionId;
-    const inherited=rebind && nativeHeader.isSeeded ? dshInheritedCount(true,nativeRows()) : 0;
-    let first = true;
-    let leafFound = false;
-    for (const row of nativeRows()) {
-      if (first) {
-        if (harness === 'codex') {
-          const metadata=row.payload as RecordValue;
-          if(metadata.id!==sessionId)metadata.forked_from_id=String(metadata.id);
-          metadata.id=sessionId;
-          if (metadata.session_id===sourceId)metadata.session_id=sessionId;
-        }
-        else row.id = sessionId;
-        first = false;
-      }
-      else if(rebind)rebindDshOwner(row,inherited,sourceId,sessionId);
-      else if (row.id === image.leafId) leafFound = true;
-      yield row;
-    }
-    if (image.harness === 'pi' && image.leafId) {
-      if (!leafFound) throw new Error('Image leaf does not exist in native history');
-      yield { type: 'custom', id: `agenti-leaf-${id.slice(0, 24)}`, parentId: image.leafId,
-        timestamp: '2000-01-01T00:00:00.000Z', customType: 'agenti/selected-leaf', data: { leafId: image.leafId } };
-    }
+    yield* convertSessionRows(head, messages(), model, harness, cwd, sessionId, changes,
+      {...options,desktopImportTime:desktop?.timestamp,codexImportedContextOnly,sourceHarness:image.harness,sourceBuiltinTools,sourceCustomTools,
+        sourceToolProvenance:typeof provenance?.provenance==='string'?provenance.provenance:undefined,
+        sourceArchive:'source-native.jsonl',artifactRoot:image.artifacts?join(staging,'artifacts'):undefined,
+        sourceCwd:image.cwd,sourceHome,pathMappings:mappings,state,handoff});
   };
   const sessionRelative=receiver.sessionPath({cwd,sessionId,timestamp:(nativeHeader.payload as RecordValue|undefined)?.timestamp??nativeHeader.timestamp??nativeHeader.createdAt});
   const sessionPath = join(into, sessionRelative);
@@ -858,7 +543,7 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
   let applyingModes = false;
   let installed:Pick<ReturnType<typeof overlay>,'rollback'|'release'>|undefined;
   let published=false,activationPending=false;
-  let reservation:ReturnType<typeof lstatSync>|undefined;
+  const treeOptions={sourceOS:image.platform?.os};
   try {
     // A plain attached image keeps business files byte-exact. Only executable
     // harness context must resolve its captured paths in the receiver's project.
@@ -868,37 +553,31 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
       if(image.gitState && !attached)restoreGitState(store,image,staging);
       else{
         restoreTree(store,image.workspace,join(staging,'workspace'),image.workflow || attached ? mappings : [],
-          directoryModes,attached && !image.workflow ? importedResource : undefined);
-        if(!attached && image.git)restoreTree(store,image.git,join(staging,'workspace/.git'),mappings,directoryModes);
+          directoryModes,{...treeOptions,relocateFile:attached && !image.workflow ? importedResource : undefined});
+        if(!attached && image.git)restoreTree(store,image.git,join(staging,'workspace/.git'),mappings,directoryModes,treeOptions);
       }
     }
-    if(image.artifacts)restoreTree(store,image.artifacts,join(staging,'artifacts'),[],directoryModes);
-    if (image.resources && image.resourceRoot !== image.cwd) restoreTree(store, image.resources, join(staging, 'resources'), mappings, directoryModes);
+    if(image.artifacts)restoreTree(store,image.artifacts,join(staging,'artifacts'),[],directoryModes,treeOptions);
+    if (image.resources && image.resourceRoot !== image.cwd) restoreTree(store, image.resources, join(staging, 'resources'), mappings, directoryModes,treeOptions);
     if(!keepWorkspace && !gitTarget)recovery.activatedResources=bootstrapResources(image.resources?join(staging,image.resourceRoot===image.cwd?'workspace':'resources'):undefined,join(staging,'workspace'),harness,attached,image.harness);
     if (crossHarness) {
       const archive = openSync(join(staging,'source-native.jsonl'),'wx',0o600);
       try {
-        for (const object of image.native) for (const bytes of verifiedObjectBuffers(store.objectPath(object),object)) writeAll(archive,bytes);
+        for (const bytes of nativeBytes(store, image)) writeAll(archive,bytes);
       } finally {closeSync(archive);}
     }
     progress(crossHarness?'convert':'write');
     const stagedSession = join(staging, sessionRelative);
     mkdirSync(dirname(stagedSession), { recursive: true });
-    const receiverContext=harness!=='pi-roam' && (platform.notice || state?.todos?.length) && (harness!=='claude' || crossHarness);
-    const contextualRows=receiverContext&&(codexGeneratedCheckpoint||harness==='codex'&&codexReceiverCheckpoint)
-      ?insertCodexReceiverContext(restoredRows(),appendPlatformNotice([],platform.notice,harness,id,state?.todos),codexReceiverCheckpoint)
-      :receiverContext?appendPlatformNotice(restoredRows(),platform.notice,harness,id,state?.todos):restoredRows();
-    // Insert before expanding paginated display events, which can change the
-    // source row positions of the already verified completed boundary.
-    const repairedRows=harness==='codex'?repairCodexReasoningRows(contextualRows,changes):contextualRows;
-    const rows = harness==='codex' && desktop ? codexReceiverRows(repairedRows,desktop.home,changes) : repairedRows;
+    const context=harness!=='pi-roam' && (platform.notice || state?.todos?.length) && (harness!=='claude' || crossHarness)
+      ?(rows:Iterable<RecordValue>)=>appendPlatformNotice(rows,platform.notice,harness,id,state?.todos):undefined;
     if(lineage&&harness==='codex'){
-      const dependencies=restoreCodexLineage(store,image,join(staging,'state','codex'),stagedSession,sessionId,mappings,
-        desktop?row=>codexReceiverMetadata(row,desktop.home,changes):undefined,changes);
-      for(const source of dependencies)recovery.codexDependencies!.push({...source,source:join(into,relative(staging,source.source))});
-      if(receiverContext)changes.push('Preserved paginated rollout ordinals; receiver context remains in recovery notes.');
+      recovery.codexDependencies=stageCodexLineage(store,image,{staging,into,stagedSession,sessionId,mappings,home:desktop?.home},changes,!!context);
     }else{
-      writeJsonRows(stagedSession,rows);
+      const rows=restoredRows();
+      writeJsonRows(stagedSession,harness==='codex'
+        ?codexOutput(rows,changes,desktop?.home,context,codexReceiverCheckpoint,codexGeneratedCheckpoint)
+        :context?context(rows):rows);
     }
     const view = openSync(join(staging, 'view.json'), 'wx', 0o600);
     try {
@@ -930,14 +609,8 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
     writeFileSync(join(staging, 'recovery.json'), `${JSON.stringify(recovery, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
     if (existsSync(into)) throw new Error('Destination appeared during restore');
     applyingModes = true;
-    for (const [path,mode] of [...directoryModes].reverse()) if(!attached || !inside(join(staging,'workspace'),path))chmodSync(path,mode);
-    // Atomic mkdir reserves a previously absent pathname even if a competing
-    // loader completed its preflight at the same time. Rename can replace only
-    // this empty reservation, never an unrelated pre-existing empty directory.
-    mkdirSync(into,{mode:0o700});
-    reservation=lstatSync(into);
-    renameSync(staging, into);
-    reservation=undefined;
+    for (const [path,mode] of [...directoryModes].reverse()) if(!attached || !inside(join(staging,'workspace'),path))applyDirectoryMode(path,mode);
+    publishDirectory(staging,into);
     published=true;
     registerRestoredHistory(recovery,{localOnly:true});
     if(installed) {
@@ -954,13 +627,9 @@ function loadActive(store: Store, imageOrRef: string, destination: string, targe
       }
     }
   } catch (error) {
-    if(reservation){
-      const found=lstatSync(into,{throwIfNoEntry:false});
-      if(found?.dev===reservation.dev&&found.ino===reservation.ino)rmdirSync(into);
-    }
     installed?.rollback(published);
     if (published) rmSync(into,{recursive:true,force:true});
-    if (!published && applyingModes) for (const [path] of directoryModes) chmodSync(path,0o700);
+    if (!published && applyingModes) for (const [path] of directoryModes) applyDirectoryMode(path,0o700);
     rmSync(staging, { recursive: true, force: true });
     throw error;
   }finally{if(!activationPending)installed?.release();}

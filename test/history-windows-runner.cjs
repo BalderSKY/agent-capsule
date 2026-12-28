@@ -11,9 +11,10 @@ const root=mkdtempSync(join(tmpdir(),'capsule-win-'));
 const first=join(root,"用户 A's profile"),second=join(root,'用户 B');
 const cli=resolve(process.argv[2]||'.','lib','bin.cjs');
 const archive=join(root,'my chats.hcapsule');
-function run(home,argv,cmd=false){
+function run(home,argv,cmd=false,capsuleHome){
   const env={USERPROFILE:home,SystemRoot:process.env.SystemRoot,COMSPEC:process.env.ComSpec,
     TEMP:root,TMP:root,PATH:dirname(process.execPath),CAPSULE_NO_UPDATE_CHECK:'1'};
+  if(capsuleHome)env.CAPSULE_HOME=capsuleHome;
   const out=join(root,'out'),err=join(root,'err');
   const fd=openSync(out,'w'),log=openSync(err,'w');
   let result;
@@ -49,8 +50,10 @@ try{
   assert.equal(setup.command,join(first,'.capsule','bin','cap.cmd'));
   assert.equal(run(first,['setup','--skills','--antigravity']).installed.length,0);
   const main=readFileSync(join(first,'.codex','skills','capsule','SKILL.md'),'utf8');
-  assert.ok(main.includes('回顾以前聊了什么'));
-  assert.ok(main.includes("cap.cmd' history --status --json"));
+  assert.ok(main.includes('回顾以前聊过什么'));
+  assert.ok(main.includes("cap.cmd' save --harness codex"));
+  assert.ok(main.includes("cap.cmd' load "));
+  assert.ok(!main.includes('require WSL2'));
   assert.match(readFileSync(join(first,'.gemini','config','skills','cap','SKILL.md'),'utf8'),/^name: cap$/m);
   const guide=readFileSync(join(first,'.codex/skills/cap/recall/README.md'),'utf8');
   assert(guide.includes("& '"+setup.command.replaceAll("'","''")+"' recall"));
@@ -74,6 +77,10 @@ try{
   assert.equal(scan.complete,5,JSON.stringify(scan));
   assert.equal(run(first,['history',text]).items.length,5);
   assert.equal(run(first,['history','HIDDEN']).items.length,0);
+  // Exercise both writable and read-only SQLite handles beyond MAX_PATH.
+  const deep=join(first,...Array(8).fill('history-'.repeat(5)));
+  assert.equal(run(first,['recall','--local'],false,deep).complete,5);
+  assert.equal(run(first,['history',text],false,deep).items.length,5);
   assert.equal(run(first,['recall','export','-o',archive]).sessions,5);
   assert.equal(run(second,['recall','import',archive]).imported,5);
   assert.equal(run(second,['recall','import',archive]).duplicates,5);

@@ -1,7 +1,8 @@
 import {readGitSelection,workspaceGit} from './tree.ts';
 import {realpathSync} from 'node:fs';
 import {relocateFileNode} from './file-stream.ts';
-import {Store,assertName} from './store.ts';
+import {assertName} from './object-format.ts';
+import type {Store} from './store.ts';
 import type {TreeNode} from './types.ts';
 
 export const workspaceModes=['none','used','git','all','full','skills','skeleton'] as const;
@@ -17,6 +18,7 @@ export function projectSelection(exclude?:string[]){
 }
 
 export function workspacePath(path:string){
+  if(process.platform==='win32')path=path.replaceAll('\\','/');
   if(path.startsWith('/') || /^[a-z]:/i.test(path))throw new Error('Expected a relative workspace path');
   const parts=path.split('/').filter(part=>part!=='' && part!=='.');
   if(!parts.length)throw new Error('Expected a workspace file or subdirectory');

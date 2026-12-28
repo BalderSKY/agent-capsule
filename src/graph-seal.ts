@@ -1,3 +1,4 @@
+import {syncDirectory} from './host-fs.ts';
 // The seal is an independently readable copy of verified content. A loose file
 // can change in place without changing its directory timestamp. A root-only
 // "verified" bit would consequently be insufficient for publishing that root.
@@ -7,6 +8,7 @@ import { chmodSync, closeSync, constants, fstatSync, fsyncSync, linkSync, mkdirS
 import { dirname, join } from 'node:path';
 import {appendJournal,createJournal,flushJournal,journalPath,journalStillEndsAt,readJournal,type Journal} from './graph-journal.ts';
 import {encodeTail, loadTail, tailName, TailReader, writeTail, type Tail} from './graph-tail.ts';
+import {statForHandle} from './session-io.ts';
 import { DatabaseSync, sqliteBlob } from './sqlite.ts';
 
 export interface VerifiedGraph {
@@ -33,11 +35,12 @@ function rememberFlush(root:string, epoch:string, digest:string) {
   localFlushes.set(root,{epoch,digest});
 }
 const hierarchy = 'WITH RECURSIVE chain(id) AS (SELECT ? UNION ALL SELECT g.base FROM roots g JOIN chain c ON c.id=g.id WHERE g.base IS NOT NULL)';
-function forget(root: string) {
-  const existing = connections.get(root);
-  // Graph iterators can outlive an individual request (streaming downloads).
-  // SQLite closes the old read-only handle at GC once all live readers finish.
-  if (existing) connections.delete(root);
+// Only the owner of a disposable store or exclusive maintenance can end all
+// reads. Ordinary cache eviction must leave streaming graph iterators alive.
+export function closeGraphSeal(root: string) {
+  connections.get(root)?.sql.close();
+  connections.delete(root);
+  localFlushes.delete(root);
 }
 function tailFiles(root:string):string[] {
   try { return readdirSync(root).filter(name=>/^\.graph-v1\.tail\.[a-f0-9]{64}(?:\.[a-f0-9-]{36}\.tmp)?$/.test(name) || /^\.graph-v1\.journal\.[a-f0-9]{32}$/.test(name)); }
@@ -51,9 +54,12 @@ export function graphSealBytes(root: string) {
   }
   return size;
 }
-export function discardGraphSeal(root: string) {
-  forget(root);
-  localFlushes.delete(root);
+export function discardGraphSeal(root: string, exclusive=false) {
+  if (exclusive) closeGraphSeal(root);
+  else {
+    connections.delete(root);
+    localFlushes.delete(root);
+  }
   rmSync(marker(root), { force: true });
   for (const file of tailFiles(root)) rmSync(join(root,file),{force:true});
   for (const suffix of ['', '-journal', '-shm', '-wal']) rmSync(database(root) + suffix, { force: true });
@@ -69,7 +75,9 @@ class SqlSealReader {
 
   private readonly file;
   private readonly blob;
+  private readonly blobIds;
   private readonly parts;
+  close(){this.db.close();}
   constructor(private db: DatabaseSync) {
     this.size = db.prepare('SELECT count FROM roots WHERE id=?');
     this.member = db.prepare(hierarchy + ' SELECT 1 FROM members m JOIN chain c ON c.id=m.root WHERE m.id=? LIMIT 1');
@@ -79,6 +87,7 @@ class SqlSealReader {
     this.lineage = db.prepare('SELECT base FROM roots WHERE id=?');
     this.file = db.prepare("SELECT 1 FROM roles WHERE role='file' AND id=? LIMIT 1");
     this.blob = db.prepare('SELECT stamp FROM blobs WHERE id=?');
+    this.blobIds = db.prepare('SELECT id FROM blobs');
     this.parts = db.prepare('SELECT data FROM bytes WHERE id=? ORDER BY n');
   }
   hasCopy(id: string) { return !!this.blob.get(id); }
@@ -142,7 +151,9 @@ class SqlSealReader {
   audit() {
     const errors: string[] = [];
     let objects = 0;
-    for (const obj of this.db.prepare('SELECT id FROM blobs').iterate()) {
+    // Node 22.13 iterators do not retain their StatementSync. Keep both
+    // statements on the reader while hashing the nested byte streams.
+    for (const obj of this.blobIds.iterate()) {
       const id = String(obj.id), hash = createHash('sha256');
       for (const row of this.parts.iterate(id)) hash.update(sqliteBlob(row.data));
       if (hash.digest('hex') !== id) errors.push('Corrupt sealed object ' + id);
@@ -184,7 +195,7 @@ function stream(path: string, consume: (part: Buffer) => void) {
     const before = fstatSync(fd, { bigint: true });
     const buffer = Buffer.allocUnsafe(256 * 1024);
     for (let n; (n = readSync(fd, buffer, 0, buffer.length, null)) !== 0;) consume(buffer.subarray(0, n));
-    const after = statSync(path, { bigint:true });
+    const after = statForHandle(path);
     if (before.ino !== after.ino || before.dev !== after.dev || before.ctimeNs !== after.ctimeNs || before.size !== after.size)
       throw new Error('CAS object changed during sealing');
   } finally { closeSync(fd); }
@@ -215,7 +226,7 @@ export function readSeal(root: string): SealReader | undefined {
       if (linked) {
         digest=prefix.toString('ascii',0,64);
         if (prefix[64]!==10 || !/^[a-f0-9]{64}$/.test(digest)) return;
-        const alias=statSync(join(root,tailName+'.'+digest),{bigint:true});
+        const alias=statForHandle(join(root,tailName+'.'+digest));
         if (alias.dev!==st.dev || alias.ino!==st.ino) return;
       } else {
         const [expected, legacyDigest, extra]=prefix.toString('utf8').split('\n');
@@ -246,7 +257,7 @@ export function readSeal(root: string): SealReader | undefined {
       } catch(error) {db.close();throw error;}
     }
     const view=tail ? new TailReader(sql,tail,(journal?.digest ?? digest)!,fileStamp) : sql;
-    if (!cached && connections.size>=16) forget(connections.keys().next().value!);
+    if (!cached && connections.size>=16) connections.delete(connections.keys().next().value!);
     connections.set(root,{stamp,revision,sql,view,journal});
     return view;
   } catch (error) {
@@ -306,10 +317,7 @@ function publishStamp(root:string, value:string, durable:boolean, tailFile?:stri
       } finally {closeSync(fd);}
     }
     renameSync(temp,marker(root));
-    if (durable) {
-      const dir=openSync(root,'r');
-      try {fsyncSync(dir);} finally {closeSync(dir);}
-    }
+    if(durable)syncDirectory(root);
   } finally {rmSync(temp,{force:true});}
 }
 

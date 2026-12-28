@@ -1,3 +1,4 @@
+import {publishDirectory} from './host-fs.ts';
 import {receiveT3} from './harnesses/t3code/receiver.ts';
 import {t3Provider} from './harnesses/t3code/target.ts';
 import {harnessHome} from './harnesses/catalog.ts';
@@ -10,7 +11,8 @@ import {constants,copyFileSync,cpSync,linkSync,lstatSync,mkdirSync,mkdtempSync,r
 import {basename,dirname,join,resolve} from 'node:path';
 import {withStoreActivity} from './store-activity.ts';
 import {validateDistributionGraph} from './distribution.ts';
-import {capsuleHome,restoreDestination,resumeCommand} from './cli-paths.ts';
+import {capsuleHome,restoreDestination} from './capsule-paths.ts';
+import {resumeTarget} from './restore-receipt.ts';
 import {roamTarget} from './harnesses/pi-roam/target.ts';
 import {acknowledgement,enqueue,inbox} from '../integrations/pi-roam/inbox.ts';
 import {rowsFromFile} from './session-io.ts';
@@ -20,13 +22,17 @@ import {inside} from './paths.ts';
 import type {Store} from './store.ts';
 import type {CollectionMember,Harness} from './types.ts';
 import {canonicalDirectory,worktreeRoots} from './worktree-roots.ts';
+import {windowsCodex,codexResumeArgs} from './host-locations.ts';
 import {indexCodexSession} from './codex-index.ts';
 import {registerRestoredHistory} from './restore-history.ts';
 import {assertReceivingProject,captureReceivingProject,receivingProject} from './receiving-project.ts';
 
 // Copy on the receiver filesystem, then link without replacing any existing file.
 // A failed or interrupted copy never appears in the receiver's session listing.
-interface PublishedTranscript {path:string;dev:number;ino:number}
+// NTFS file IDs can exceed Number.MAX_SAFE_INTEGER. Keep the exact identity
+// through registration and rollback, as captureReceivingProject does.
+interface PublishedIdentity {dev:bigint;ino:bigint}
+interface PublishedTranscript extends PublishedIdentity {path:string}
 function publishTranscript(source:string,destination:string,home:string):PublishedTranscript {
   mkdirSync(home,{recursive:true,mode:0o700});
   const tmp=mkdtempSync(join(home,'.capsule-import-'));
@@ -36,7 +42,7 @@ function publishTranscript(source:string,destination:string,home:string):Publish
     mkdirSync(dirname(destination),{recursive:true,mode:0o700});
     if(!inside(realpathSync(home),realpathSync(dirname(destination))))throw new Error('Native transcript destination escapes receiver home');
     linkSync(staged,destination);
-    const stat=lstatSync(destination);return {path:destination,dev:stat.dev,ino:stat.ino};
+    const stat=lstatSync(destination,{bigint:true});return {path:destination,dev:stat.dev,ino:stat.ino};
   }finally{rmSync(tmp,{recursive:true,force:true});}
 }
 
@@ -50,7 +56,12 @@ export interface DshDirectRequest {
 }
 export type RegisterDsh = (request:DshDirectRequest)=>Promise<DshReceipt>;
 
-type DesktopOptions=LoadOptions & {registerDsh?:RegisterDsh;dshProfile?:DshProfile;waitForDshReceipt?:boolean;liveHandoff?:boolean};
+export interface DesktopOptions extends LoadOptions {
+  registerDsh?:RegisterDsh;
+  dshProfile?:DshProfile;
+  waitForDshReceipt?:boolean;
+  liveHandoff?:boolean;
+}
 
 export async function desktopRestore(store:Store,selector:string,harness:Harness|undefined,project:string,
   into:string|undefined,here:boolean,options:DesktopOptions={}) {
@@ -94,7 +105,7 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
   let submitted=false;
   const published:PublishedTranscript[]=[];
   progress('publish');
-  let workspaceInode:ReturnType<typeof lstatSync>|undefined;
+  let workspaceInode:PublishedIdentity|undefined;
   try{
     verifyDestination();
     if(newProject){
@@ -105,8 +116,8 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
         if(lstatSync(source).dev===lstatSync(staging).dev)renameSync(source,workspace);
         else cpSync(source,workspace,{recursive:true,verbatimSymlinks:true,preserveTimestamps:true,mode:constants.COPYFILE_FICLONE});
         verifyDestination();
-        mkdirSync(cwd,{mode:0o700});workspaceInode=lstatSync(cwd);
-        renameSync(workspace,cwd);workspaceInode=lstatSync(cwd);
+        publishDirectory(workspace,cwd);
+        workspaceInode=lstatSync(cwd,{bigint:true});
         rmSync(source,{recursive:true,force:true});
       }finally{rmSync(staging,{recursive:true,force:true});}
     }
@@ -157,7 +168,13 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
       published.push(publishTranscript(dependency.source,join(home,dependency.relative),home));
     published.push(publishTranscript(restored.session,destination,piDirectory??home));
     restored.session=destination;
-    if(host==='codex')progress('index');
+    if(host==='codex'){
+      if(process.platform==='win32'){
+        const launcher=windowsCodex();
+        if(launcher)restored.resumeArgv=[launcher.binary,...codexResumeArgs(launcher),sessionId];
+      }
+      progress('index');
+    }
     const result=host==='codex' ? {...restored,codexIndex:await indexCodexSession(home,sessionId,cwd,restored.codexTitle)} : restored;
     writeFileSync(join(directory,'recovery.json'),JSON.stringify(result,null,2)+'\n',{mode:0o600});
     registerRestoredHistory(result);
@@ -165,20 +182,28 @@ async function publishNative(store:Store,id:string,selector:string,requested:Har
   }catch(error){
     if(submitted)throw error; // Desktop owns the import and its bound workspace.
     for(const item of published.reverse()){
-      const current=lstatSync(item.path,{throwIfNoEntry:false});
+      const current=lstatSync(item.path,{bigint:true,throwIfNoEntry:false});
       if(current?.dev===item.dev&&current.ino===item.ino)rmSync(item.path,{force:true});
     }
-    const stat=workspaceInode&&lstatSync(cwd,{throwIfNoEntry:false});
+    const stat=workspaceInode&&lstatSync(cwd,{bigint:true,throwIfNoEntry:false});
     if(stat&&stat.ino===workspaceInode?.ino&&stat.dev===workspaceInode.dev)rmSync(cwd,{recursive:true});
     if(undo)undo();else rmSync(directory,{recursive:true,force:true});
     throw error;
   }
 }
 
+export interface CollectionTarget {member:CollectionMember;target:Harness}
+export interface CollectionSettings {
+  project:string;
+  into?:string;
+  here:boolean;
+  isolated:boolean;
+  loadOptions:DesktopOptions;
+}
+
 // Resolve and admit the entire graph before publishing any native session.
 // Only the first selected member may materialize or overlay project files.
-export function restoreCollection(store:Store,root:string,targets:{member:CollectionMember;target:Harness}[],
-  settings:{project:string;into?:string;here:boolean;isolated:boolean;loadOptions:LoadOptions & {dshProfile?:DshProfile;registerDsh?:RegisterDsh}}){
+export function restoreCollection(store:Store,root:string,targets:CollectionTarget[],settings:CollectionSettings){
   return withStoreActivity(store.root,async()=>{
     validateDistributionGraph(store,root);
     const collection=store.collection(root);
@@ -202,7 +227,8 @@ export function restoreCollection(store:Store,root:string,targets:{member:Collec
           :await desktopRestore(store,member.image,target,sharedWorkspace?.cwd??settings.project,
             index?undefined:into,index?true:here,options);
         sharedWorkspace={tree:collection.workspace,cwd:restored.workspace,created};
-        results.push({...restored,member,elapsed:performance.now()-start,resume:resumeCommand(restored,member.image,store.root)});
+        resumeTarget(restored);
+        results.push({...restored,member,elapsed:performance.now()-start});
       }catch(error){
         throw new Error('Collection member '+(index+1)+' failed ('+index+' restored): '+
           (error instanceof Error?error.message:String(error)),{cause:error});

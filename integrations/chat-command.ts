@@ -8,15 +8,16 @@ import type {ChatSource} from '../src/chat-handoff.ts';
 import {rowNumbers} from '../src/cli-selection.ts';
 import {commandVerb,saveUsage} from '../src/command-verbs.ts';
 import {activeRunLog} from '../src/run-log.ts';
-import {resumeCommand,storeDirectory,workspaceReference} from '../src/cli-paths.ts';
+import {storeDirectory,workspaceReference} from '../src/capsule-paths.ts';
+import {withResume,withHandoffResume} from '../src/cli-paths.ts';
 import {resultText} from '../src/cli-result.ts';
 import {displayText} from '../src/cli-ui.ts';
 import type {RegisterDsh} from '../src/desktop-restore.ts';
 import {harnessId,isHarness,requireReceiver,restorableHarnesses,type Harness} from '../src/harnesses/catalog.ts';
 import type {CaptureRecords,load} from '../src/image.ts';
 import {remoteSetupNotice,recallScope,recallUsage,numberedFlags,numberedUsage} from '../src/history/hosts.ts';
-import {isHistoryClient} from '../src/history/options.ts';
-import {historyFlags,lookupStrings} from '../src/history/options.ts';
+import {isHistorySelector} from '../src/history/clients.ts';
+import {checkRecallSelectors,historyFlags,lookupStrings} from '../src/history/options.ts';
 import {resolveTarget} from '../src/remotes.ts';
 import {resolveWorkspace,type DiscoveredSession} from '../src/session-discovery.ts';
 import {assertHash,Store} from '../src/store.ts';
@@ -52,10 +53,13 @@ export function chatHelp(harness:'pi'|'dsh',all=false):string{
     '  /cap '+recallUsage+' · Choose SSH hosts before collection',
     '  /cap '+numberedUsage+' · Use the list from /cap recall --list-hosts',
     '  /cap recall --host laptop --host devbox · Collect this computer and two hosts',
-    '  /cap recall export [--index] [-o chats.hcapsule] · Package local chats and optionally index them for follow-up questions',
+    '  /cap recall --local --harness workbuddy,qwenwork · Collect selected office history',
+    '  /cap recall import <file> --harness <office-client> · Read a selected transcript',
+    '  /cap recall export [--index] [--harness all|client,...] [-o chats.hcapsule] · Package local native and indexed web chats',
+    '  /cap recall export --harness workbuddy [--profile ID] [-o office.hcapsule] · Export indexed chats',
     '  /cap recall agentsview <chatgpt|gemini> <sessions.db> · Import one web client from a local AgentsView archive',
-    '  /cap recall import <file> [--on-conflict keep-both] · Add offline conversations',
-    '  /cap history --status · Check when local chats were last collected',
+    '  /cap recall import <file> [--on-conflict keep-both] · Add offline chats or an official ChatGPT or Gemini ZIP',
+    '  /cap history --status [--year YYYY] · Check collection and annual coverage',
     '  /cap history [text] [--role user|assistant] [--since YYYY-MM-DD] · Search offline',
     '  /cap history --session <id> [-n <limit>] [--offset <n>] · Read in order',
     '  /cap sessions [-a] [--harness <id>] [--grep <text>]',
@@ -136,7 +140,7 @@ function parse(text:string){
   const {positionals:[raw='',...args],values,tokens}=parseArgs({args:argv,allowPositionals:true,tokens:true,options:{
     tag:{type:'string',short:'t'},local:{type:'boolean'},'list-hosts':{type:'boolean'},'all-hosts':{type:'boolean'},
     'pick-hosts':{type:'string'},'except-hosts':{type:'string'},'list-id':{type:'string'},
-    since:{type:'string'},until:{type:'string'},offset:{type:'string'},source:{type:'string'},
+    profile:{type:'string'},year:{type:'string'},since:{type:'string'},until:{type:'string'},offset:{type:'string'},source:{type:'string'},
     project:{type:'string'},role:{type:'string'},session:{type:'string'},status:{type:'boolean'},
     ...workflowFlags,store:{type:'string'},resources:{type:'string'},target:{type:'string'},to:{type:'string'},
     from:{type:'string'},host:{type:'string'},image:{type:'string'},harness:{type:'string'},ref:{type:'string'},expected:{type:'string'},
@@ -165,7 +169,7 @@ function parse(text:string){
     'list-hosts':['recall'],'all-hosts':['recall'],
     ...Object.fromEntries(numberedFlags.map(key=>[key,['recall']])),
     resources:['plan','save','fork','move'],target:['load','move','migrate'],to:['load','move','migrate','push','sync'],
-    from:['save','move','pull','sync'],host:['move','recall'],local:['recall'],image:['move'],harness:['sessions','save','move','history'],dir:['sessions','save','move','plan','load'],
+    from:['save','move','pull','sync'],host:['move','recall'],local:['recall'],image:['move'],profile:['recall'],harness:['sessions','save','move','history','recall'],dir:['sessions','save','move','plan','load'],
     expected:['push','pull','import','sync'],ref:['sync','save','import','move','push','pull','load','fork'],input:['import'],
     grep:['sessions'],'include-internal':['sessions','history'],
     limit:['sessions','save','history'],recent:['save'],force:['save','export','import','image'],all:['sessions','help'],
@@ -181,7 +185,7 @@ function parse(text:string){
   if(values.to && values.target && values.to!==values.target)throw new Error('Conflicting --to and --target');
   if(values.dir && values.dir.length>1 && action!=='sessions')throw new Error('Only sessions accepts multiple workspaces');
   if(values.all && values.dir)throw new Error('Use either -a or --dir, not both');
-  if(values.harness!==undefined&&!(action==='history'?isHistoryClient:isHarness)(values.harness))throw new Error('Unknown source harness');
+  if(values.harness!==undefined&&action!=='recall'&&!(action==='history'?isHistorySelector:isHarness)(values.harness))throw new Error('Unknown source harness');
   if(values.out&&values.output&&values.out!==values.output)throw new Error('Conflicting output paths');
   if(values.base&&!values.out&&!values.output)throw new Error('Choose an output file with -o');
   return {action,verb,args,values,tokens};
@@ -206,11 +210,19 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
     return hostRequest('history',[args,values]);
   }
   if(action==='recall'){
-    if(args.length && Object.keys(values).every(key=>key==='output'||key==='on-conflict'||key==='index')){
+    checkRecallSelectors(tokens);
+    if(args.length && Object.keys(values).every(key=>key==='output'||key==='on-conflict'||key==='index'||key==='harness'||key==='profile')){
       if(values.output)values.output=path(values.output);
       if(args[0]==='import' && args[1])args[1]=inputFile(args[1]);
       if(args[0]==='agentsview' && args[2])args[2]=inputFile(args[2]);
       const reply=await hostRequest('historyFile',[args,values,cwd]);
+      if(reply.notice)host.historyNotice?.(reply.notice);
+      return reply.text;
+    }
+    if(!args.length && (values.harness!==undefined || values.profile!==undefined)){
+      if(!values.local || Object.keys(values).some(k=>!['local','harness','profile'].includes(k)))
+        throw new Error('Use /cap recall --local --harness <client,...> [--profile ID].');
+      const reply=await hostRequest('recall',[cwd,[],values]);
       if(reply.notice)host.historyNotice?.(reply.notice);
       return reply.text;
     }
@@ -293,8 +305,17 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
         largeFileBytes:values['large-file-bytes']?Number(values['large-file-bytes']):undefined}]);
       return 'Capsule file preflight\n'+JSON.stringify(plan,null,2);
     }
-    case 'inspect':case 'diff':case 'audit':case 'store':
-      return (await hostRequest('workflow',[root,action,args,values,cwd]))!;
+    case 'inspect':case 'audit':
+      if(args.length!==1)throw new Error(workflowHelp);
+      return hostRequest('inspect',[root,action,args[0],{
+        file:path(args[0]),useStore:!!values.store,denyTermsFile:values['deny-terms']?path(values['deny-terms']):undefined,
+      }]);
+    case 'diff':
+      if(args.length!==2)throw new Error(workflowHelp);
+      return hostRequest('diff',[root,args[0],args[1]]);
+    case 'store':
+      if(args.length!==1||args[0]!=='gc')throw new Error(workflowHelp);
+      return hostRequest('gc',[root,{pruneIncoming:values['prune-incoming'],dryRun:values['dry-run']}]);
     case 'import':{
       count(values.input?0:1,values.input?1:2);
       const input=values.input??args[0];
@@ -477,7 +498,7 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
       root,source,{...capture,workspaceMode:values.workspace?capture.workspaceMode:undefined},job,
     ],{verify,registerDsh});
     const result=image?await move(image):await withSource(verb==='move'?args[0]:undefined,move);
-    return summary(result);
+    return summary('protocol' in result?result:withHandoffResume(result,root));
   }
   if(!['load','fork','migrate'].includes(action))throw new Error(host.help);
   const {attach,onConflict}=settings;
@@ -527,9 +548,9 @@ export async function chatCommand(text:string,host:ChatHost):Promise<string>{
     {into,here,isolated:recoveryOnly,activate,direct,ref:values.ref}],{activate:show,registerDsh});
   if(Array.isArray(restored))return restored.map((row,index)=>
     (index+1)+'/'+restored.length+'  '+displayText(row.member.title)+'\n'+
-    resultText('load',row,{elapsed:row.elapsed,isolated:isolated||legacy,workspaceHandoff:false,
+    resultText('load',withResume(row,storeRoot),{elapsed:row.elapsed,isolated:isolated||legacy,workspaceHandoff:false,
       into:index===0?into:undefined,attach:index===0?attach:undefined})).join('\n\n');
   if(!recoveryOnly&&activate&&target==='pi'&&!('registration' in restored))await show(restored);
   if(activated!==undefined)return activated;
-  return summary({...restored,resume:resumeCommand(restored,restored.image,storeRoot)});
+  return summary(withResume(restored,storeRoot));
 }

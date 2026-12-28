@@ -71,6 +71,25 @@ for(const harness of ['pi','dsh'] as const)test(harness+' chat opens picked arch
   }finally{release();f.close();}
 });
 
+test('chat can retry an export from the published image after a save conflict',async()=>{
+  const f=fixture(),release=retainHostIO();
+  try{
+    const run=(text:string)=>chatCommand(text+' --store ../store',{
+      harness:'pi',id:'test',cwd:f.target,session:'',selections:new ChatSelections(),help:'help',activeTools:async()=>[],
+      capture:async()=>{throw new Error('Unexpected current chat capture');},
+      activate:async()=>{throw new Error('Unexpected restore');},
+    });
+    save(f.store,{ref:'draft',workspace:f.source,session:f.session,harness:'codex',workspaceMode:'none'});
+    const taken=join(f.target,'taken.capsule');
+    writeFileSync(taken,'original');
+    const failure=await run('save --from draft -t copy -o taken.capsule').catch(error=>error.message);
+    const image=f.store.resolve('copy');
+    expect(failure).toContain('Saved copy ('+image+'), but export failed.');
+    expect(readFileSync(taken,'utf8')).toBe('original');
+    expect(await run('export '+image+' -o retry.capsule')).toContain(image);
+  }finally{release();f.close();}
+});
+
 for(const harness of ['pi','dsh'] as const)test(harness+' chat separates attachment conflicts from history import conflicts',async()=>{
   const f=fixture(),release=retainHostIO();
   try{
@@ -102,6 +121,22 @@ for(const harness of ['pi','dsh'] as const)test(harness+' chat separates attachm
     expect(await run('recall import after.hcapsule --on-conflict keep-both')).toContain('1 kept both');
   }finally{release();f.close();}
 },15000);
+
+test('chat accepts the Doubao selector for history only',async()=>{
+  const f=fixture(),release=retainHostIO();
+  try{
+    const run=(text:string)=>chatCommand(text,{
+      harness:'pi',id:'test',cwd:f.target,session:'',selections:new ChatSelections(),help:'help',activeTools:async()=>[],
+      capture:async()=>{throw new Error('Unexpected current chat capture');},
+      activate:async()=>{throw new Error('Unexpected restore');},
+    });
+    writeFileSync(join(f.target,'pairs.json'),JSON.stringify([{query:'隔离查询',response:'测试回答'}]));
+    expect(await run('recall import @pairs.json --harness doubao')).toContain('Imported 1 sessions');
+    expect(await run('history --harness doubao --role user')).toContain('隔离查询');
+    expect(await run('recall export --harness doubao -o office.hcapsule')).toContain('1 indexed office');
+    await expect(run('save --harness doubao')).rejects.toThrow('Unknown source harness');
+  }finally{release();f.close();}
+});
 
 test('an explicit UI destination rebinds history and installs skills without replacing business files or project policy',async()=>{
   const f=fixture();

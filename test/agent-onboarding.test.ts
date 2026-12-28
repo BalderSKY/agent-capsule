@@ -36,6 +36,13 @@ test('all skill and plugin entry points check local history before refreshing an
   expect(guide).toContain('`needsRecall` is false');
   expect(guide).toContain('Wait for consent before collecting');
   expect(guide).toContain('continue the original request');
+  expect(guide).toContain('one source selection');
+  expect(guide).toContain('web.chatgpt');
+  expect(guide).toContain('web.gemini');
+  expect(guide).toContain('recall import "export.zip" --harness chatgpt --json');
+  expect(guide).toContain('recall import "takeout.zip" --harness gemini --json');
+  expect(guide).toContain('After import or a skip, continue the original request');
+  expect(guide).not.toContain('after extraction');
   expect(guide).toContain('--source ssh:ALIAS');
   expect(guide).toContain('history "literal phrase" --json');
   expect(guide).toContain('never zip, tar or script a custom archive');
@@ -305,7 +312,7 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
         await expect(run('history --status --role user',host)).rejects.toThrow('without search terms');
         const directory=join(home,'.capsule','history');
         expect(receipt).toContain(directory);
-        expect(receipt).toContain('/cap recall import "<path to JSON>"');
+        expect(receipt).toContain('/cap recall import "<path to ZIP>"');
         expect(receipt).not.toContain('Fix login redirect');
         expect(JSON.parse(notices.at(-1)!)).toMatchObject({directory,complete:1,partial:0,status:'complete'});
         expect(JSON.parse(readFileSync(join(directory,'manifest.json'),'utf8')).sessions).toHaveLength(1);
@@ -321,7 +328,7 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
         const packed=await run('recall export --index',host);
         expect(packed).toContain('/cap history');
         expect(packed).toContain('/cap recall import "<path to .hcapsule>"');
-        expect(packed).toContain('/cap recall import "<path to JSON>"');
+        expect(packed).toContain('/cap recall import "<path to ZIP>"');
         expect(notices.at(-1)).not.toContain('Google Takeout');
         expect(packed).toContain('Codex · 2025-01-01');
         expect(packed).not.toContain('Fix login redirect');
@@ -329,6 +336,18 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
         expect(notices.at(-1)).not.toContain('Fix login redirect');
       }
       expect(notices).toHaveLength(4);
+      writeFileSync(join(project,'my activity.json'),JSON.stringify([
+        {header:'Gemini Apps',time:ts,title:'Prompted private question'},
+      ]));
+      for(const host of ['pi','dsh'] as const){
+        const result=await run('recall import @"my activity.json" --harness gemini',host);
+        expect(result).toContain('prompt-only');
+        expect(JSON.parse(notices.at(-1)!)).toMatchObject({web:{gemini:{messages:1,undated:0}},lookup:{args:['history','--json']}});
+        expect(notices.at(-1)).not.toMatch(/private question|my activity/);
+        expect(await run('history "private question" --harness gemini --since 2025-01-01 --until 2026-01-01',host)).toContain('private question');
+        await expect(run('recall import @"my activity.json" --harness chatgpt',host)).rejects.toThrow();
+      }
+      expect(notices).toHaveLength(6);
       const reply=await run('save');
       expect(reply).toContain('/cap save <number> [-t <name>]');
       expect(reply).toContain('new session without completed turns');
@@ -355,6 +374,17 @@ test('/cap save in an empty chat lists candidate sessions and asks which session
       expect(store.resolve('pi')).toBe(store.resolve('dsh'));
       const filename='~/picked session.capsule';
       expect(await run('export picked "../home/picked session.capsule"')).toContain(join(home,'picked session.capsule'));
+      const inspected=await run('inspect picked');
+      expect(JSON.parse(inspected).id).toBe(store.resolve('picked'));
+      const archive='"../home/picked session.capsule"';
+      expect(await run('inspect '+archive,'pi')).toBe(inspected);
+      writeFileSync(join(project,'terms.txt'),'Fix login redirect\n');
+      const audit=JSON.parse(await run('audit '+archive+' --deny-terms terms.txt'));
+      expect(audit.counts['deny-term']).toBeGreaterThan(0);
+      expect(JSON.parse(await run('diff picked pi'))).toMatchObject({from:store.resolve('picked'),to:store.resolve('pi')});
+      expect(JSON.parse(await run('store gc --dry-run','pi')).dryRun).toBe(true);
+      for(const invalid of ['inspect','audit picked pi','diff picked','store fsck'])
+        await expect(run(invalid)).rejects.toThrow('/cap store gc');
       expect(await run('load "'+filename+'" pi --isolated-state -d recovered')).toContain('Restored');
       expect(readFileSync(join(project,'recovered','workspace','AGENTS.md'),'utf8')).toBe('# Test project\n');
       expect(await run('save 1 --tag deadbeef --ref deadbeef')).toContain('Saved image deadbeef');
