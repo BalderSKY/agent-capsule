@@ -1,7 +1,7 @@
 {
   "name": "agent-capsule",
   "displayName": "Agent Capsule",
-  "version": "1.2.1",
+  "version": "1.3.1",
   "description": "Collect and search past chats across clients, package local history as .hcapsule, or save and move Antigravity sessions.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
