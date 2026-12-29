@@ -270,6 +270,9 @@ test('skill recipes preserve the requested action and scope when selecting earli
     expect(text).toContain('minimumReleaseAge');
     expect(text).toContain('plugin_manager');
     expect(text).toContain('INSTALL.md#manage-the-current-dsh-plugin');
+    expect(text).toContain('/dev/INSTALL.md#manage-the-current-dsh-plugin');
+    expect(text).toContain('/dev/INSTALL.md#updating-capsule');
+    expect(text).not.toMatch(/doctor --json` with the same launcher and channel flag/);
     expect(text).toContain('~/.capsule/bin/cap setup --json`, then separately `~/.capsule/bin/cap doctor --json');
     expect(text).toContain('更新 cap');
     expect(text).toContain('agent-capsule@next');

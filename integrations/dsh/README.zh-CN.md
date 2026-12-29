@@ -4,9 +4,19 @@
 
 ## 启用插件
 
-在 DSH Desktop 或 Web 里，直接发给 Agent 这句话。
+在 DSH Desktop 或 Web 里，选一句发给 Agent。
 
-> 请按 `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` 帮我安装当前 DSH 的 Agent Capsule 插件。
+**正式版（默认）**
+
+```text
+请按 https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md 在当前 DSH 中安装 Agent Capsule 正式版插件。
+```
+
+**预览版**
+
+```text
+请按 https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md 在当前 DSH 中安装 Agent Capsule 预览版插件。
+```
 
 Agent 会检查已有安装，升级前先征得同意。按客户端提示批准操作或重启。插件自带运行工具，无需全局安装。
 
@@ -18,7 +28,7 @@ Agent 会检查已有安装，升级前先征得同意。按客户端提示批�
 
 ## 手动安装
 
-也可以手动安装。用 `npm view agent-capsule@latest version` 查出版本号，在「插件 → 添加插件」输入 `agent-capsule@<版本号>`。按提示确认替换、审阅脚本权限并重载。指定精确版本可避开 pnpm 的 24 小时冷却期。
+用 `npm view agent-capsule@latest version` 查询正式版版本号，或用 `npm view agent-capsule@next version` 查询预览版。在「插件 → 添加插件」输入 `agent-capsule@<版本号>`。按提示确认替换、审阅脚本权限并重载。指定精确版本可避开 pnpm 的 24 小时冷却期。
 
 如果你已经全局安装了命令行工具（`npm install -g agent-capsule`），也可以在终端配置插件或配套 Skill：
 

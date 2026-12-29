@@ -4,9 +4,19 @@ Ask your agent to find a past discussion, transfer a session or share a solution
 
 ## Enable the plugin
 
-In DSH Desktop or Web, send this message to your agent.
+In DSH Desktop or Web, send one prompt to your agent.
 
-> Follow `https://raw.githubusercontent.com/agentcapsule/agent-capsule/main/INSTALL.md` to install the Agent Capsule plugin in this DSH profile.
+**Stable (default)**
+
+```text
+Install the stable Agent Capsule plugin in this DSH profile using https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md
+```
+
+**Preview**
+
+```text
+Install the preview Agent Capsule plugin in this DSH profile using https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md
+```
 
 Your agent checks existing installations and asks before upgrading. Follow the client’s approval and restart prompts. The plugin works without a global CLI.
 
@@ -18,7 +28,7 @@ In DSH Desktop, select a capsule with **+ → File** or drag it into the compose
 
 ## Manual installation
 
-For manual installation, check the latest version with `npm view agent-capsule@latest version`, then enter `agent-capsule@<version>` in **Plugins → Add Plugin**. Review any replacement and script prompts and reload as directed. Pinning the version avoids pnpm’s 24-hour cooldown.
+Find the stable version with `npm view agent-capsule@latest version` or the preview with `npm view agent-capsule@next version`. Enter `agent-capsule@<version>` in **Plugins → Add Plugin**. Review any replacement and script prompts and reload as directed. Pinning the version avoids pnpm’s 24-hour cooldown.
 
 If you installed the standalone CLI (`npm install -g agent-capsule`), you can also configure the plugin or companion skills from a terminal:
 

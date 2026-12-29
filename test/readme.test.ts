@@ -11,19 +11,27 @@ const offline=readFileSync(join(project,walkthrough),'utf8');
 
 test('each release gets its own copyable chat prompt using the shared install guide',()=>{
   const guide='https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md';
-  for(const [i,page] of pages.entries()){
-    const install=page.split(/^## (?:Install|安装)$/m)[1].split(/^## /m)[0];
-    const prompts=[...install.matchAll(/^```text\n([^\n]+)\n```$/gm)].map(m=>m[1]);
-    expect(prompts).toHaveLength(2);
-    const names=i===0?['stable','preview']:['正式版','预览版'];
-    for(const [index,prompt] of prompts.entries()){
-      expect(prompt).toContain(guide);
-      expect(prompt.toLowerCase()).toContain(names[index]);
-      expect(prompt.toLowerCase()).not.toContain(names[1-index]);
-      expect(prompt).not.toMatch(/\bnpm\b|\bcap(?:\.cmd)? (setup|doctor)\b/);
-    }
-    expect(install).toContain('npm install -g agent-capsule@latest');
-    expect(install).toContain('@next');
+  for(const file of ['README.md','README.zh-CN.md']){
+    const names=file==='README.md'?['stable','preview']:['正式版','预览版'];
+    const main=readFileSync(join(project,file),'utf8').split(/^## (?:Install|安装)$/m)[1].split(/^## /m)[0];
+    const dsh=readFileSync(join(project,'integrations/dsh',file),'utf8');
+    const plugin=dsh.split(/^## (?:Enable the plugin|启用插件)$/m)[1].split(/^## /m)[0];
+    const checkPrompts=(section:string)=>{
+      const prompts=[...section.matchAll(/^```text\n([^\n]+)\n```$/gm)].map(m=>m[1]);
+      expect(prompts).toHaveLength(2);
+      for(const [index,prompt] of prompts.entries()){
+        expect(prompt).toContain(guide);
+        expect(prompt.toLowerCase()).toContain(names[index]);
+        expect(prompt.toLowerCase()).not.toContain(names[1-index]);
+        expect(prompt).not.toMatch(/\bnpm\b|\bcap(?:\.cmd)? (setup|doctor)\b/);
+      }
+      return prompts;
+    };
+    checkPrompts(main);
+    expect(main).toContain('npm install -g agent-capsule@latest');
+    expect(main).toContain('@next');
+    for(const prompt of checkPrompts(plugin))expect(prompt).toContain('DSH');
+    for(const tag of ['latest','next'])expect(dsh).toContain('npm view agent-capsule@'+tag+' version');
   }
 });
 
