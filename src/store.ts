@@ -3,7 +3,7 @@ import {progressTick} from './progress.ts';
 import {hasVerifiedGraph, verifiedGraph} from './graph-admission.ts';
 import {assertHash,assertName,canonical} from './object-format.ts';
 export {assertHash,assertName,canonical} from './object-format.ts';
-import {confirmJournalRef,readSeal,inspectGraphSeal} from './graph-seal.ts';
+import {confirmJournalRef,readSeal,inspectGraphSeal} from './storage/graph/seal.ts';
 import {withStoreActivity} from './store-activity.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync, linkSync, unlinkSync, renameSync, openSync, closeSync, readSync, writeSync, fstatSync, statSync, readdirSync } from 'node:fs';

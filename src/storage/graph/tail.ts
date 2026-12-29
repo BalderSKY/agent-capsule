@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, fsyncSync, fstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { GraphDelta, RoleDetails, SealReader, VerifiedGraph } from './graph-seal.ts';
+import type { GraphDelta, RoleDetails, SealReader, VerifiedGraph } from './seal.ts';
 
 export const tailName = '.graph-v1.tail';
 const limit = 1024 * 1024;

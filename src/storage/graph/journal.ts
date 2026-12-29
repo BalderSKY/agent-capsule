@@ -4,7 +4,7 @@
 import {createHash, randomBytes} from 'node:crypto';
 import {closeSync, constants, fdatasyncSync, fstatSync, fsyncSync, openSync, readSync, writeFileSync, writeSync} from 'node:fs';
 import {join} from 'node:path';
-import {parseTail, type Tail} from './graph-tail.ts';
+import {parseTail, type Tail} from './tail.ts';
 
 const capacity = 2 * 1024 * 1024;
 const headerBytes = 68;

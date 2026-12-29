@@ -1,4 +1,4 @@
-import {syncDirectory} from './host-fs.ts';
+import {syncDirectory} from '../../host-fs.ts';
 // The seal is an independently readable copy of verified content. A loose file
 // can change in place without changing its directory timestamp. A root-only
 // "verified" bit would consequently be insufficient for publishing that root.
@@ -6,11 +6,11 @@ import { createHash, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, constants, fstatSync, fsyncSync, linkSync, mkdirSync, openSync, readdirSync, readSync,
   renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import {appendJournal,createJournal,flushJournal,journalPath,journalStillEndsAt,readJournal,type Journal} from './graph-journal.ts';
-import {encodeTail, loadTail, tailName, TailReader, writeTail, type Tail} from './graph-tail.ts';
-import {statForHandle} from './session-io.ts';
-import { DatabaseSync, sqliteBlob } from './sqlite.ts';
-import {onStoreIdle} from './store-activity.ts';
+import {appendJournal,createJournal,flushJournal,journalPath,journalStillEndsAt,readJournal,type Journal} from './journal.ts';
+import {encodeTail, loadTail, tailName, TailReader, writeTail, type Tail} from './tail.ts';
+import {statForHandle} from '../../session-io.ts';
+import { DatabaseSync, sqliteBlob } from '../../sqlite.ts';
+import {onStoreIdle} from '../../store-activity.ts';
 
 export interface VerifiedGraph {
   readonly root: string;

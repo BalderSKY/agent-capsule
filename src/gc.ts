@@ -2,7 +2,7 @@ import {readFileSync,lstatSync,mkdirSync,readdirSync,rmSync,unlinkSync,writeFile
 import {join} from 'node:path';
 import {assertHash} from './object-format.ts';
 import type {Store} from './store.ts';
-import {discardGraphSeal,graphSealBytes} from './graph-seal.ts';
+import {discardGraphSeal,graphSealBytes} from './storage/graph/seal.ts';
 import {withExclusiveMaintenance} from './store-activity.ts';
 
 const uploadTTL = 60*60*1000;

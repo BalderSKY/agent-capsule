@@ -5,7 +5,7 @@ import {nativeExtensions} from './harness-compatibility.ts';
 import {validateExternalServices} from './external-services.ts';
 // Distribution admission is shared by HTTP, SSH and offline packages.
 import {closeSync, openSync, readSync, statSync} from 'node:fs';
-import {readSeal, sealDelta, type GraphDelta, type RoleDetails, type SealReader, type VerifiedGraph} from './graph-seal.ts';
+import {readSeal, sealDelta, type GraphDelta, type RoleDetails, type SealReader, type VerifiedGraph} from './storage/graph/seal.ts';
 import {assertHash,assertName} from './object-format.ts';
 import type {Store} from './store.ts';
 import {validatePolicyManifest} from './policy.ts';
