@@ -15,15 +15,23 @@
 
 ## 安装
 
-**在聊天里**，把下面这句话发给 Codex、Claude Code、DSH、Pi 或 Antigravity。
+**在聊天里**，选一句发给 Codex、Claude Code、DSH、Pi 或 Antigravity。
+
+**正式版（默认）**
 
 ```text
-请按 https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md 安装 Agent Capsule。
+请按 https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md 安装 Agent Capsule 正式版。
+```
+
+**预览版** · 提前体验新功能。从 1.4 预览版起，可以在 Windows 上原生迁移会话、汇总办公聊天或批量收集网页聊天。
+
+```text
+请按 https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md 安装 Agent Capsule 预览版。
 ```
 
 按提示授权，Agent 会告诉你哪些客户端已就绪、是否需要新开对话。装好后，可以[换个客户端续聊](#换个客户端续聊)、[汇总聊天记录](#汇总和检索聊天记录)，或[做一次年度回顾](#年度汇总)。
 
-**在终端里**，准备好 Node.js 22.13+ 和 npm。[Windows PowerShell](docs/USAGE.zh-CN.md#原生-windows) 下请统一用 `npm.cmd` 和 `cap.cmd`。
+**在终端里**，准备好 Node.js 22.13+ 和 npm。Windows 请按 [PowerShell 步骤](docs/USAGE.zh-CN.md#原生-windows) 使用 `npm.cmd` 和 `cap.cmd`。macOS、Linux 或 WSL 下，保留 `@latest` 安装正式版，换成 `@next` 安装预览版。
 
 ```sh
 npm install -g agent-capsule@latest

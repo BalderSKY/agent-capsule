@@ -6,7 +6,9 @@
 
 ### 在聊天里
 
-把[安装请求](../README.zh-CN.md#安装)发给 Agent。需要权限时点「允许」，常用的话可以为 cap 选「始终允许」或开启当前会话的自动执行模式。装好后按提示新开对话，试试下面任意一句。
+选一句[安装提示词](../README.zh-CN.md#安装)发给 Agent，默认安装正式版。原生 Windows 迁移、办公聊天汇总和网页批量采集需要 1.4 或更高版本。
+
+需要权限时点「允许」，常用的话可以为 cap 选「始终允许」或开启当前会话的自动执行模式。装好后按提示新开对话，试试下面任意一句。
 
 | 客户端 | 第一句可以怎么问 |
 | --- | --- |
@@ -20,9 +22,9 @@
 
 ### 在终端里
 
-安装后用 `cap setup` 配置客户端，运行 `cap doctor` 检查结果。[原生 Windows](#原生-windows) 用 `cap.cmd`。DSH 提示 `locked` 时，先退出桌面版，再运行 `cap setup --dsh-profile desktop`。只配置 Pi 用 `pi install npm:agent-capsule`，只配置 Antigravity 用 `cap setup --antigravity`。
+[原生 Windows](#原生-windows) 请按下方 PowerShell 步骤操作。macOS、Linux 或 WSL 下，[安装命令行工具](../README.zh-CN.md#安装)后用 `cap setup` 配置客户端，运行 `cap doctor` 检查结果。DSH 提示 `locked` 时，先退出桌面版，再运行 `cap setup --dsh-profile desktop`。只配置 Pi 用 `pi install npm:agent-capsule`，只配置 Antigravity 用 `cap setup --antigravity`。
 
-用 `cap update --check` 检查更新，运行 `cap update` 确认升级。手动升级后重跑 `cap setup`。若 npm 超时，可用 `npm install -g agent-capsule@latest --registry=https://registry.npmmirror.com`。[安装与更新细节](../INSTALL.md)
+用 `cap update --check` 检查当前渠道的更新，运行 `cap update` 确认升级。手动升级后重跑 `cap setup`。若 npm 超时，在原安装命令后加 `--registry=https://registry.npmmirror.com` 重试。[安装与更新细节](../INSTALL.md)
 
 [Pi Roam](../integrations/pi-roam/README.md) 只迁移文字，[T3 Code](session-formats/t3code.md#receive-in-t3-code) 通过 Codex 或 Claude Code 接收会话。用 `cap move --help` 查看可用目标。
 
@@ -68,19 +70,24 @@ cap load ./systems-paper-reviewer.capsule --to codex --into ./review-demo
 
 ## 原生 Windows
 
-**在聊天里**，让 Agent 在 Windows 上安装后，就可以按上面的示例汇总或迁移对话。
+**在聊天里**，选一句[安装提示词](../README.zh-CN.md#安装)发给 Agent。要在 Windows 上原生迁移会话，请选 1.4 或更高版本。早期版本可以在 Windows 上汇总聊天，在 WSL2 中迁移会话。
 
-**在终端里**，准备 Node.js 22.13+（推荐 24）和 npm。PowerShell 中统一用 `npm.cmd` 和 `cap.cmd`，无需改执行策略。
+**在终端里**，准备 Node.js 22.13+（推荐 24）和 npm。在 PowerShell 中执行以下命令，保留 `@latest` 安装正式版，换成 `@next` 安装预览版。
 
 ```powershell
 npm.cmd install -g agent-capsule@latest
 cap.cmd setup
-cap.cmd doctor
+cap.cmd --version
+```
+
+汇总和检索本机聊天时，运行以下两行。
+
+```powershell
 cap.cmd recall --local
 cap.cmd history "缓存"
 ```
 
-在发送端的项目目录运行前两条命令，用一条已完成会话的编号替换 `1`。将归档文件安全传到接收端，在文件所在目录运行最后一条命令。
+**迁移会话（1.4 起）**，先用 `cap.cmd doctor` 检查客户端。在发送端的项目目录运行前两条命令，用一条已完成会话的编号替换 `1`。将归档文件安全传到接收端，在文件所在目录运行最后一条命令。
 
 ```powershell
 cap.cmd sessions

@@ -68,6 +68,21 @@ test('all skill and plugin entry points check local history before refreshing an
   expect(guide).not.toContain(' recall --json');
 });
 
+test('the agent selects a release before setup and checks the installed CLI for support',()=>{
+  const guide=read('INSTALL.md');
+  const choice=guide.split('## 2. Install the CLI')[0];
+  expect(choice).toMatch(/no preference.*stable.*agent-capsule@latest.*--latest/i);
+  expect(choice).toMatch(/explicit preview.*agent-capsule@next.*--next/i);
+  expect(guide).toContain('cap --version --json');
+  expect(guide).toContain('cap recall --help --all');
+  const windows=guide.split('## Native Windows')[1].split('### Move a session')[0];
+  expect(windows).toContain('agent-capsule@next');
+  expect(windows).toContain('cap.cmd --version --json');
+  expect(windows).toMatch(/cap\.cmd --help --all[\s\S]+cap\.cmd recall --help[\s\S]+cap\.cmd doctor --json/);
+  const dsh=guide.split('### Manage the current DSH plugin')[1].split('## Updating Capsule')[0];
+  for(const channel of ['latest','next'])expect(dsh).toContain('npm view agent-capsule@'+channel+' version');
+});
+
 test('Windows setup keeps the npm launcher even when no Skill launcher was created',()=>{
   const steps=read('INSTALL.md').split('## Native Windows')[1].split('### Move a session')[0];
   expect(steps).toMatch(/`--prefix`.*Otherwise, run `npm\.cmd prefix -g`/);

@@ -9,6 +9,24 @@ const pages=['README.md','README.zh-CN.md'].map(name=>readFileSync(join(project,
 const walkthrough='examples/quickstart/README.md';
 const offline=readFileSync(join(project,walkthrough),'utf8');
 
+test('each release gets its own copyable chat prompt using the shared install guide',()=>{
+  const guide='https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md';
+  for(const [i,page] of pages.entries()){
+    const install=page.split(/^## (?:Install|安装)$/m)[1].split(/^## /m)[0];
+    const prompts=[...install.matchAll(/^```text\n([^\n]+)\n```$/gm)].map(m=>m[1]);
+    expect(prompts).toHaveLength(2);
+    const names=i===0?['stable','preview']:['正式版','预览版'];
+    for(const [index,prompt] of prompts.entries()){
+      expect(prompt).toContain(guide);
+      expect(prompt.toLowerCase()).toContain(names[index]);
+      expect(prompt.toLowerCase()).not.toContain(names[1-index]);
+      expect(prompt).not.toMatch(/\bnpm\b|\bcap(?:\.cmd)? (setup|doctor)\b/);
+    }
+    expect(install).toContain('npm install -g agent-capsule@latest');
+    expect(install).toContain('@next');
+  }
+});
+
 test('both languages keep chat instructions separate from terminal examples',()=>{
   for(const [i,guide] of ['docs/USAGE.md','docs/USAGE.zh-CN.md'].entries()){
     const text=readFileSync(join(project,guide),'utf8');

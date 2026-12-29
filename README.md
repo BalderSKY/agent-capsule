@@ -15,15 +15,23 @@
 
 ## Install
 
-**In chat** · Send this line to Codex, Claude Code, DSH, Pi or Antigravity.
+**In chat** · Send one of these prompts to Codex, Claude Code, DSH, Pi or Antigravity.
+
+**Stable (default)**
 
 ```text
-Install Agent Capsule using https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md
+Install the stable release of Agent Capsule using https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md
+```
+
+**Preview** · Try new features early. Native Windows transfers, office app history and bulk web collection are available from 1.4, including preview builds.
+
+```text
+Install the preview release of Agent Capsule using https://github.com/agentcapsule/agent-capsule/blob/dev/INSTALL.md
 ```
 
 Approve access when prompted. Your agent will tell you which clients are ready and whether to start a new chat. From there, [continue in another client](#continue-in-another-client), [collect and search chats](#collect-and-search-chats) or [review your year](#your-year-in-review).
 
-**In a terminal** · Use Node.js 22.13+ and npm. In [Windows PowerShell](docs/USAGE.md#native-windows), use `npm.cmd` and `cap.cmd` throughout.
+**In a terminal** · Use Node.js 22.13+ and npm. On Windows, follow the [PowerShell steps for `npm.cmd` and `cap.cmd`](docs/USAGE.md#native-windows). On macOS, Linux or WSL, use `@latest` for stable or replace it with `@next` for the preview.
 
 ```sh
 npm install -g agent-capsule@latest

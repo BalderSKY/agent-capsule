@@ -6,7 +6,9 @@
 
 ### In chat
 
-Send your agent the [installation request](../README.md#install). Approve access when prompted. If you use cap often, choose **Always allow** for cap or switch this chat to Auto. Start a new chat if prompted and try one of these requests.
+Choose a [stable or preview installation prompt](../README.md#install). Stable is the default. For native Windows transfers, office app history or bulk web collection, choose 1.4 or later.
+
+Approve access when prompted. If you use cap often, choose **Always allow** for cap or switch this chat to Auto. Start a new chat if prompted and try one of these requests.
 
 | Client | What to ask |
 | --- | --- |
@@ -20,9 +22,9 @@ No past conversations yet? [Try a sample](#try-a-sample). To check for updates, 
 
 ### In a terminal
 
-Run `cap setup` to configure detected clients and `cap doctor` to check them. Use `cap.cmd` on [native Windows](#native-windows). If DSH reports `locked`, quit Desktop and run `cap setup --dsh-profile desktop`. For Pi alone, use `pi install npm:agent-capsule`. For Antigravity alone, use `cap setup --antigravity`.
+On [native Windows](#native-windows), use the PowerShell steps below. On macOS, Linux or WSL, [install the CLI](../README.md#install), run `cap setup` to configure detected clients and `cap doctor` to check them. If DSH reports `locked`, quit Desktop and run `cap setup --dsh-profile desktop`. For Pi alone, use `pi install npm:agent-capsule`. For Antigravity alone, use `cap setup --antigravity`.
 
-Check for updates with `cap update --check` and confirm with `cap update`. Rerun `cap setup` after a manual upgrade. If npm times out, try `npm install -g agent-capsule@latest --registry=https://registry.npmmirror.com`. [Installation and update details](../INSTALL.md)
+Check your current channel with `cap update --check` and confirm with `cap update`. Rerun `cap setup` after a manual upgrade. If npm times out, retry the same install command with `--registry=https://registry.npmmirror.com`. [Installation and update details](../INSTALL.md)
 
 [Pi Roam](../integrations/pi-roam/README.md) transfers text only. [T3 Code](session-formats/t3code.md#receive-in-t3-code) receives sessions through Codex or Claude Code. See `cap move --help` for available targets.
 
@@ -68,19 +70,24 @@ Look for `4 turns` in the inspection summary. Follow the printed resume command 
 
 ## Native Windows
 
-**In chat**, ask your agent to install Capsule on Windows. The collection and transfer requests above work here too.
+**In chat**, choose a [release](../README.md#install). For native transfers, choose a 1.4 release or later. Earlier releases support chat history on Windows and transfers in WSL2.
 
-**In a terminal**, use PowerShell, Node.js 22.13+ (24 recommended) and npm. Use `npm.cmd` and `cap.cmd` throughout to keep your current execution policy.
+**In a terminal**, use PowerShell, Node.js 22.13+ (24 recommended) and npm. Use `@latest` for stable or replace it with `@next` for the preview.
 
 ```powershell
 npm.cmd install -g agent-capsule@latest
 cap.cmd setup
-cap.cmd doctor
+cap.cmd --version
+```
+
+To collect and search local chats, run these commands.
+
+```powershell
 cap.cmd recall --local
 cap.cmd history "cache"
 ```
 
-Run the first two commands in the source project. Replace `1` with a completed session's number. Copy the archive privately to the receiver and run the last command from the folder containing it.
+**Transfers (1.4+)** · Check the clients with `cap.cmd doctor`. Run the first two commands in the source project. Replace `1` with a completed session's number. Copy the archive privately to the receiver and run the last command from the folder containing it.
 
 ```powershell
 cap.cmd sessions
