@@ -4,7 +4,7 @@ import {existsSync,realpathSync,statSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {basename,join,resolve} from 'node:path';
 import {unbundle} from './bundle.ts';
-import {restoreDestination} from './cli-paths.ts';
+import {restoreDestination} from './capsule-paths.ts';
 import {desktopRestore,type RegisterDsh} from './desktop-restore.ts';
 import type {DshProfile} from './dsh-inbox.ts';
 import {assertReceivingProject,captureReceivingProject} from './receiving-project.ts';
@@ -76,7 +76,7 @@ export function grab(store:Store,input:string,target:Harness,current:string,opti
 }
 
 async function grabActive(store:Store,input:string,target:Harness,current:string,options:GrabOptions){
-  const path=resolve(current,input==='~'?userHome():input.startsWith('~/')?join(userHome(),input.slice(2)):input);
+  const path=resolve(current,input==='~'?userHome():input.startsWith('~/')||process.platform==='win32'&&input.startsWith('~\\')?join(userHome(),input.slice(2)):input);
   const url=/^https?:\/\//i.test(input);
   const destination=options.destinationWorkspace?captureReceivingProject(resolve(current,options.destinationWorkspace),store.root):undefined;
   let workspace=current,image:string,attach=false;

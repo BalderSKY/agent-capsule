@@ -1,0 +1,191 @@
+# Agent Capsule 使用指南
+
+[快速上手](../README.zh-CN.md) · [English](USAGE.md)
+
+## 接入客户端
+
+### 在聊天里
+
+把[安装请求](../README.zh-CN.md#安装)发给 Agent。需要权限时点「允许」，常用的话可以为 cap 选「始终允许」或开启当前会话的自动执行模式。装好后按提示新开对话，试试下面任意一句。
+
+| 客户端 | 第一句可以怎么问 |
+| --- | --- |
+| Codex | 「用 cap 列出这个项目最近的对话。」 |
+| [Claude Code](../integrations/claude/README.md) | 「用 cap 找一下之前在 Codex 里讨论登录超时的那次对话。」 |
+| [DeepSeek Harness](../integrations/dsh/README.zh-CN.md) | 在桌面版或 Web 启用插件后，问「用 cap 汇总这台电脑上的聊天。」 |
+| Pi | 按提示输入 `/reload` 或重启，再问「用 cap 把刚才的对话保存到桌面。」 |
+| [Antigravity](../integrations/antigravity/README.md) | 「用 cap 把这段对话带到 Codex 继续。」[接收时可挂载项目上下文](reports/antigravity-migration.md)，不会创建原生聊天。 |
+
+还没有对话可以试？用下面的[审稿样例](#体验样例)。更新时，直接问「帮我查一下 cap 有没有新版」。
+
+### 在终端里
+
+安装后用 `cap setup` 配置客户端，运行 `cap doctor` 检查结果。[原生 Windows](#原生-windows) 用 `cap.cmd`。DSH 提示 `locked` 时，先退出桌面版，再运行 `cap setup --dsh-profile desktop`。只配置 Pi 用 `pi install npm:agent-capsule`，只配置 Antigravity 用 `cap setup --antigravity`。
+
+用 `cap update --check` 检查更新，运行 `cap update` 确认升级。手动升级后重跑 `cap setup`。若 npm 超时，可用 `npm install -g agent-capsule@latest --registry=https://registry.npmmirror.com`。[安装与更新细节](../INSTALL.md)
+
+[Pi Roam](../integrations/pi-roam/README.md) 只迁移文字，[T3 Code](session-formats/t3code.md#receive-in-t3-code) 通过 Codex 或 Claude Code 接收会话。用 `cap move --help` 查看可用目标。
+
+## 日常汇总与回查
+
+**在聊天里**，先说「用 cap 汇总这台电脑上的聊天」。结果会列出收录的客户端、会话和本机办公账号数。接下来可以直接追问。
+
+- 「上次我们为什么选了这个缓存方案？找出当时讨论的原话。」
+- 「别的项目也遇到过这个超时错误吗？当时是怎么解决的？」
+- 「按时间梳理一下最近两周登录流程改了什么，标出还没定下来的事。」
+- 「找到上周修重试逻辑的那次编程会话，我想回到原来的项目接着做。」
+
+**在终端里**，先汇总，再按关键词找自己说过的话。把最后一行的 `SESSION_ID` 换成结果里的会话编号。
+
+```sh
+cap recall --local
+cap history "缓存" --role user
+cap history --session SESSION_ID
+```
+
+**汇总范围**　默认扫描本机的 Codex、Claude Code、Pi、DSH、Antigravity，以及 WorkBuddy、千问办公和百度搭子个人版。跳过未安装的客户端，办公助手默认收录所有本机账号。桌面环境下，结果还会附上一个 5 分钟内有效的[网页收集链接](#导入网页聊天)。想加上 ChatGPT 或 Gemini 再点开，浏览器不会自行弹出。
+
+### 办公助手
+
+**在聊天里**，可以缩小范围，例如「用 cap 只汇总 Codex 和 WorkBuddy 的聊天」。想只收一个办公账号，可以让 Agent 帮你按账号短编号选择。
+
+**在终端里**，用 `cap recall --local --harness codex,workbuddy` 混选。只收一个账号时，用 JSON 回执里的 12 位短编号替换 `ID`，例如 `cap recall --local --harness workbuddy --profile ID`。用 `cap recall import chat.json --harness doubao` 导入豆包记录。[账号与文件格式](OFFICE-RECAP.md)
+
+## 体验样例
+
+下载[论文审稿样例](samples/systems-paper-reviewer.capsule)，用它体验一次导入。
+
+**在聊天里**，把文件位置告诉 Agent，问「用 cap 检查这个样例，告诉我里面有几轮问答」。看到 4 轮后，可以接着说「把它导入一个新的 Codex 项目，告诉我在哪里打开」。
+
+**在终端里**，请先安装 Codex CLI，再到下载目录运行下面两条命令。
+
+```sh
+cap inspect ./systems-paper-reviewer.capsule
+cap load ./systems-paper-reviewer.capsule --to codex --into ./review-demo
+```
+
+第一步会显示 `4 turns`，第二步会给出续聊命令。运行后就能在 Codex 里打开这段对话。[免账号离线体验](../examples/quickstart/README.md)
+
+## 原生 Windows
+
+**在聊天里**，让 Agent 在 Windows 上安装后，就可以按上面的示例汇总或迁移对话。
+
+**在终端里**，准备 Node.js 22.13+（推荐 24）和 npm。PowerShell 中统一用 `npm.cmd` 和 `cap.cmd`，无需改执行策略。
+
+```powershell
+npm.cmd install -g agent-capsule@latest
+cap.cmd setup
+cap.cmd doctor
+cap.cmd recall --local
+cap.cmd history "缓存"
+```
+
+在发送端的项目目录运行前两条命令，用一条已完成会话的编号替换 `1`。将归档文件安全传到接收端，在文件所在目录运行最后一条命令。
+
+```powershell
+cap.cmd sessions
+cap.cmd save 1 -t handoff -w all -o ..\handoff.capsule
+cap.cmd load .\handoff.capsule codex --into .\restored
+```
+
+按输出的 PowerShell 命令续聊。若项目声明了需要重新生成的文件，可另行配置[原生 Windows 沙箱重建](../INSTALL.md#optional-native-windows-rebuild)。
+
+## 跨设备交接
+
+**在聊天里**，说「用 cap 把这段对话和项目文件打包到项目目录外，方便我换台电脑继续」。把文件私下传到另一台电脑，再告诉那里的 Agent 文件位置和目标客户端，例如「用 cap 把这个胶囊恢复到新目录，在 Codex 里继续」。
+
+打开文件时，在 DSH 桌面版点「＋ → 文件」，或在 Pi 用 `@` 选择胶囊，再说「帮我恢复到一个新目录」。
+
+**在终端里**，按以下步骤交接。
+
+1. **选择会话。** 用 `cap sessions --all` 跨项目查找，或用 `cap sessions --dir ./subproject` 指定目录。用最近一次列表里的编号，标有 `skipped` 的行不能选。
+2. **留一份私人副本。** 用 `cap save 1 -w all -t handoff -o ../handoff.capsule` 把第 1 条会话和允许收录的项目文件存到项目外。省略 `-w all` 时，[Git 根目录默认保存增量](WORKSPACE-POLICY.md#saving-and-restoring-a-git-delta)，其他目录默认保存会话用过的文件。恢复增量需要匹配的基准提交，尤其在用 `--here` 应用改动前请备份本地修改。
+3. 在另一台电脑安装 Capsule，把 `handoff.capsule` 安全传过去，在文件所在目录运行 `cap load ./handoff.capsule --to codex --into ./project-copy`。按提示运行续聊命令。这里的 `-w all` 包含未提交的文件改动，不含 `.git`。
+
+### 其他打开方式与选项
+
+- **不带文件和 Skill。** 用 `cap save 1 -w none -s none -o ../chat.capsule`。对话里仍可能有私密的工具输出。只想把几轮问答交给同事时，参阅[分享指南](WORKFLOW-SHARING.md)。
+- **挂载到已有项目。** 只加载可信文件，先用 `cap inspect ./team.capsule` 查看内容。在目标项目中运行 `cap load ./team.capsule --attach . --to pi`，遇到同名文件冲突默认中止。
+
+## 分享解决方案
+
+**在聊天里**，试试「用 cap 把刚才解决缓存问题的那轮问答打包成纯文字胶囊，帮我检查有没有敏感信息」。
+
+**在终端里**，先在项目目录用 `cap sessions` 核对编号。下面只分享第 1 条会话中第一轮问答的文字，去掉项目文件、规则和 Skill。
+
+```sh
+cap save 1 --share --turns 1 -w none -s none -o ../lesson.capsule
+cap audit ../lesson.capsule
+```
+
+[多轮分享与附带 Skill](WORKFLOW-SHARING.md)
+
+## 跨设备检索
+
+**在聊天里**，说「用 cap 找找这台电脑和工作站上关于缓存的讨论」，再选择工作站。没有 SSH 时，让 Agent「把聊天历史打包，方便我在另一台电脑上查」。传过去后告诉另一台电脑的 Agent「用 cap 导入这个历史包」。
+
+**在终端里**，运行 `cap recall` 选择来源，直接回车汇总本机。用 `cap recall --list-hosts` 只看别名，或用 `cap recall --host workstation` 同时汇总本机和指定工作站。SSH 只扫远端五个编程客户端，连接前请确认所选主机允许[准备运行环境并安装或更新 Capsule](REGISTRY-PROTOCOL-V1.md#serverless-ssh-transport)。用 `cap history --status` 查看上次汇总时间。
+
+没有 SSH 时，在源设备运行 `cap recall export -o chats.hcapsule`。默认打包本机编程和办公记录，以及已入库的网页、豆包和百度搭子企业版记录。加 `--index` 同时更新本机索引。把文件传到另一台电脑后，运行 `cap recall import chats.hcapsule`。历史包供检索，想在客户端侧栏续聊，请用[会话胶囊](#跨设备交接)。
+
+## 导入网页聊天
+
+**在聊天里**，点开本机汇总结果里的链接，也可以说「用 cap 收集 ChatGPT 和 Gemini 的网页聊天」。只在 Mac 的 Safari 登录时，可以说「用 Safari，只收 Gemini 网页端近一年的聊天」。已有官方 ZIP 的话，直接告诉 Agent 文件位置，请它导入，无需解压。
+
+**在终端里**，用 `cap recall --harness chatgpt,gemini` 主动打开浏览器，或运行 `cap recall` 选择网站和时间范围。已有 ZIP 时，在下载目录运行 `cap recall import "export.zip"`，把文件名换成自己的。
+
+### 从浏览器收集
+
+| 想收集的内容 | 命令 |
+| --- | --- |
+| 两个网站，使用浏览器扩展 | `cap recall --harness chatgpt,gemini` |
+| 仅 ChatGPT 近一年，使用浏览器扩展 | `cap recall --harness chatgpt --web-range year` |
+| 两个网站，使用 Mac 上的 Safari | `cap recall --safari` |
+| 仅 Gemini 近一年，使用 Safari | `cap recall --safari --harness gemini --web-range year` |
+
+两种方式都支持 `--web-range`。默认 `since` 首次收集侧栏可见的全部会话，以后只保存新增或变化的内容。`year` 只收过去 12 个月有日期的消息，`all` 重新读取全部可见会话。扩展和 Safari 各自记录进度，写入同一份 History。
+
+#### Chrome、Chromium、Edge 和 Brave
+
+主动选择网站时，Cap 优先使用这四种浏览器中设为默认的那一个，必要时会查找本机其他兼容浏览器。手动点开链接后若进入 Firefox 或 Safari，点「复制本页链接」，在同一台电脑的兼容浏览器中打开。链接仅供本机使用，五分钟内有效。
+
+1. 保留引导页。首次使用时，另开标签页访问引导页给出的扩展管理地址，开启开发者模式，加载 `extension` 文件夹。
+2. 授权访问所选网站，按提示登录。保持收集页和工作窗口打开，直到浏览器显示结果。
+
+**Windows** 下 Chrome 可点引导页「定位文件夹」后把扩展文件夹拖进管理页。Edge 开启「开发人员模式」并点「加载解压缩的扩展」后，可把引导页复制的路径直接粘贴到选择框地址栏。
+
+**macOS** 的 `~/.capsule` 默认隐藏，点引导页「定位文件夹」，Finder 会选中扩展文件夹。也可以在文件选择框按 Cmd + Shift + G 粘贴路径。
+
+**Linux 桌面** 可在文件选择框按 Ctrl + L，粘贴路径。
+
+#### 在 Mac 上使用 Safari
+
+即使 Safari 是默认浏览器，也要明确指定 `--safari`。无需安装扩展。请在 Mac 本机运行，其他客户端和 SSH 来源分开收集。
+
+1. 在 Safari「设置 → 高级」勾选「显示网页开发者功能」，再在菜单栏「开发」勾选「允许来自 Apple 事件的 JavaScript」。勾选一次后会保留，随时可以关闭。
+2. macOS 询问时，允许运行命令的应用控制 Safari。之前拒绝过，可在「系统设置 → 隐私与安全性 → 自动化」中修改。此权限可以控制网页，只授权给可信应用。
+3. 保持终端和新开的 Safari 窗口打开。在这个窗口按需登录或完成验证，等终端显示收集结果。如果命令因权限不足退出，开启相应权限后重新运行原命令。
+
+#### 核对结果与迁移
+
+用 `cap history --status` 查看每个网站的消息数和日期覆盖情况。等收集完成后，用 `cap recall export --harness chatgpt,gemini -o web.hcapsule` 导出两个网站的历史，包括此前收录的记录。文件未加密，请私下传输。
+
+通过 SSH 或在无桌面的服务器上运行时没有收集链接。在主力电脑上收一次即可，服务器需要这些记录时导入 ZIP 或 `.hcapsule`。
+
+遇到限流会先收其他网站，再自动重试，每站最多两次。等待超过一小时或重试后仍受限时，按提示用相同范围续收，或改用官方 ZIP。
+
+### 从官方 ZIP 导入
+
+从 [ChatGPT 数据控制](https://chatgpt.com/#settings/DataControls) 或 [Google Takeout](https://takeout.google.com/)（我的活动 → Gemini 应用）下载 ZIP，按上面的方式直接导入。无日期的消息可以搜索，不计入年度统计。
+
+已有解压文件时，终端也支持 `cap recall import conversations.json`（ChatGPT 多个分卷可传目录）、`cap recall import MyActivity.html`（Gemini 单轮问答）或 `cap recall import MyActivity.json`（仅提问）。扩展预览文件用 `cap recall import chat.capchat`。
+
+## 隐私与分享
+
+本机历史以明文保存，`.hcapsule` 未加密，请私下传输。只恢复可信的会话胶囊。即使审计通过，分享前也请检查选中的对话和工具输出里有没有密钥、代码或私人路径。
+
+## 操作演示
+
+以下录屏中的部分命令已经变更，操作请以上文示例为准。
+
+[换客户端续聊](assets/demos/demo-hero-relay-compact.svg) · [跨设备同步改动](assets/demos/demo-hot-sync-compact.svg) · [分享审稿经验](assets/demos/demo-mentor-capsule-compact.svg)

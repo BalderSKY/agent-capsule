@@ -1,22 +1,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readSync, statSync, writeSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
-import type {Store} from './store.ts';
 import {progressTick} from './progress.ts';
-
-// Native v1 objects end at record boundaries, even for large individual rows.
-export function storeSessionRows(store:Store,rows:Iterable<unknown>,observe?:(line:string)=>void){
-  const native:string[]=[];
-  let segment='',bytes=0;
-  for(const row of rows){
-    const line=JSON.stringify(row)+'\n',size=Buffer.byteLength(line);
-    observe?.(line);
-    if(segment && bytes+size>1024*1024){native.push(store.put(Buffer.from(segment)));segment='';bytes=0;}
-    segment+=line;bytes+=size;
-  }
-  if(segment)native.push(store.put(Buffer.from(segment)));
-  return native;
-}
 
 export const MAX_SESSION_RECORD_BYTES = 64 * 1024 * 1024;
 export interface SourceStamp {
@@ -51,14 +36,24 @@ export function* fileBuffers(path: string): Generator<Buffer> {
   const fd = openSync(path, 'r');
   try {
     const before = fstatSync(fd, { bigint: true });
+    // A same-size rewrite can share the last NTFS timestamp tick with the
+    // original. Recheck bytes for recently written files in bounded memory.
+    const floor=process.platform==='win32'?BigInt(Date.now()-1000)*1_000_000n:undefined;
+    const recent=floor!==undefined && (before.mtimeNs>=floor || before.ctimeNs>=floor);
+    const digest=recent?createHash('sha256'):undefined;
     const bytes = Buffer.allocUnsafe(64 * 1024);
     let length: number;
     while ((length = readSync(fd, bytes, 0, bytes.length, null)) > 0) {
       progressTick();
-      yield bytes.subarray(0,length);
+      const block=bytes.subarray(0,length);
+      digest?.update(block);
+      yield block;
     }
     const after = fstatSync(fd, { bigint: true });
-    const current = statSync(path, { bigint: true });
+    // Compare like-for-like metadata. On Windows the fast path for stat(path)
+    // can disagree with handle-based fstat even for an unchanged file. A new
+    // handle also detects replacement of the name while the first was open.
+    const current = statForHandle(path,digest && {digest:digest.digest(),size:before.size});
     if (
       before.dev !== after.dev ||
       before.ino !== after.ino ||
@@ -76,6 +71,26 @@ export function* fileBuffers(path: string): Generator<Buffer> {
   } finally {
     closeSync(fd);
   }
+}
+
+export function statForHandle(path:string,expected?:{digest:Buffer,size:bigint}){
+  if(process.platform!=='win32')return statSync(path,{bigint:true});
+  const fd=openSync(path,'r');
+  try{
+    if(expected){
+      const hash=createHash('sha256'),buffer=Buffer.allocUnsafe(64*1024);
+      let length:number,total=0n;
+      while((length=readSync(fd,buffer,0,buffer.length,null))>0){
+        progressTick();
+        total+=BigInt(length);
+        if(total>expected.size)throw new SessionChangedError();
+        hash.update(buffer.subarray(0,length));
+      }
+      if(total!==expected.size || !expected.digest.equals(hash.digest()))throw new SessionChangedError();
+    }
+    return fstatSync(fd,{bigint:true});
+  }
+  finally{closeSync(fd);}
 }
 
 export function prefixDigest(path:string,bytes:number){

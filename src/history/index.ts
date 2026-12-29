@@ -1,9 +1,12 @@
 import {createHash} from 'node:crypto';
-import {chmodSync,lstatSync,writeFileSync} from 'node:fs';
+import {chmodSync,lstatSync,realpathSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {DatabaseSync} from '../sqlite.ts';
+import {isOfficeClient} from './clients.ts';
 import type {Entry} from './collect.ts';
 import {digest,type Message} from './messages.ts';
+import {HistoryFileChanged,lineReader,type HistoryLine} from './lines.ts';
+import {webCoverage} from './web-coverage.ts';
 
 export const indexName='index.sqlite';
 export const sessionPath=(source:string,harness:string,profile:string,id:string)=>
@@ -32,15 +35,51 @@ export function epoch(time:Message['time']){
   return ms>0 && ms<=8640000000000000?Math.trunc(ms):null;
 }
 
-export function checkedIndex(root:string,create=false){
+export function checkedIndex(root:string,create=false,missing?:string){
   const file=join(root,indexName);
   if(create && !lstatSync(file,{throwIfNoEntry:false}))writeFileSync(file,'',{flag:'wx',mode:0o600});
   const stat=lstatSync(file,{throwIfNoEntry:false});
-  if(!stat)throw new Error('No history index yet. Run cap recall --local for this device, or cap recall --list-hosts to see SSH choices.');
+  if(!stat)throw new Error(missing??'No history index yet. Run cap recall --local for this device, or cap recall --list-hosts to see SSH choices.');
   if(!stat.isFile() || stat.nlink!==1 || (process.getuid && stat.uid!==process.getuid()))
     throw new Error('Unsafe history index');
   if(create && process.platform!=='win32' && stat.mode&0o077)chmodSync(file,0o600);
   return file;
+}
+
+// contentless_delete requires SQLite 3.43 and an FTS5-enabled build.
+export function supportsPairs(db:DatabaseSync){
+  const row=db.prepare("SELECT sqlite_version() AS version FROM pragma_module_list WHERE name='fts5'").get();
+  if(!row)return false;
+  const [major,minor]=String(row.version).split('.').map(Number);
+  return major>3 || major===3 && minor>=43;
+}
+
+function rebuildPairs(db:DatabaseSync,root:string){
+  const reader=lineReader(realpathSync(root));
+  try{
+    const rows=db.prepare('SELECT s.id,s.path,s.source,s.harness,m.rowid,m.start,m.size,m.proof '+
+      'FROM messages m JOIN sessions s ON s.id=m.sid ORDER BY m.sid,m.line');
+    const insert=db.prepare('INSERT INTO pairs(rowid,token) VALUES (?,?)');
+    for(const row of rows.iterate() as unknown as Iterable<HistoryLine & {rowid:number}>){
+      let message:Message;
+      try{message=reader.read(row);}
+      catch(error){
+        // An unavailable retained source must not roll back a local refresh.
+        if(error instanceof HistoryFileChanged ||
+          ['ENOENT','ENOTDIR','EACCES','EPERM'].includes((error as NodeJS.ErrnoException).code??''))return false;
+        throw error;
+      }
+      insert.run(row.rowid,terms(message.text).join(' '));
+    }
+    return true;
+  }finally{reader.close();}
+}
+
+interface Scan {
+  finished:string;
+  status:string;
+  // Source -> client -> one profile, or null for every profile.
+  refreshed:ReadonlyMap<string,ReadonlyMap<string,string|null>>;
 }
 
 // The index is disposable. JSONL remains the only copy of message text.
@@ -50,6 +89,7 @@ export function beginIndex(root:string,run:string){
   try{
     db.exec('PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=5000; BEGIN IMMEDIATE');
     db.exec('CREATE TABLE IF NOT EXISTS state (version INTEGER PRIMARY KEY,run TEXT,fts INTEGER);'+
+      'CREATE TABLE IF NOT EXISTS office_profiles (sid TEXT PRIMARY KEY,profile TEXT,native_id TEXT);'+
       'CREATE TABLE IF NOT EXISTS history_links (child TEXT PRIMARY KEY,parent TEXT);'+
       'CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, source TEXT, harness TEXT, project TEXT, '+
       'agent INTEGER,path TEXT UNIQUE,sha TEXT,seen TEXT,gaps TEXT);'+
@@ -65,26 +105,29 @@ export function beginIndex(root:string,run:string){
       const last=Date.parse(previous.run);
       if(Number.isFinite(last) && last<8.64e15)run=new Date(last+1).toISOString();
     }
-    let fts=previous?.fts===1;
-    if(!previous){
-      try{
-        db.exec("CREATE VIRTUAL TABLE pairs USING fts5(token,tokenize='ascii',content='',contentless_delete=1,detail=none)");
-        fts=true;
-      }catch{/* Older SQLite releases can search the same JSONL offsets directly. */}
+    // A writer without FTS commits fts=0 with its changes. Until a capable
+    // writer rebuilds all retained sources, readers must ignore old postings.
+    const fts=supportsPairs(db);
+    const rebuild=fts && !!previous && previous.fts!==1;
+    if(fts && (!previous || rebuild)){
+      if(rebuild)db.exec('DROP TABLE IF EXISTS pairs');
+      db.exec("CREATE VIRTUAL TABLE pairs USING fts5(token,tokenize='ascii',content='',contentless_delete=1,detail=none)");
     }
     const insertSession=db.prepare('INSERT INTO sessions VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET '+
       'project=excluded.project,agent=excluded.agent,sha=excluded.sha,seen=excluded.seen,gaps=excluded.gaps');
     const insert=db.prepare('INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?)');
-    const post=fts?db.prepare('INSERT INTO pairs(rowid,token) VALUES (?,?)'):undefined;
+    const post=fts&&!rebuild?db.prepare('INSERT INTO pairs(rowid,token) VALUES (?,?)'):undefined;
     const exists=db.prepare('SELECT sha FROM sessions WHERE id=?');
-    const dropPairs=fts?db.prepare('DELETE FROM pairs WHERE rowid IN (SELECT rowid FROM messages WHERE sid=?)'):undefined;
+    const dropPairs=fts&&!rebuild?db.prepare('DELETE FROM pairs WHERE rowid IN (SELECT rowid FROM messages WHERE sid=?)'):undefined;
     const dropRows=db.prepare('DELETE FROM messages WHERE sid=?');
     const link=db.prepare('INSERT OR REPLACE INTO history_links VALUES(?,?)');
+    const profile=db.prepare('INSERT OR REPLACE INTO office_profiles VALUES(?,?,?)');
+    const dropProfile=db.prepare('DELETE FROM office_profiles WHERE sid=?');
     const unlink=db.prepare('DELETE FROM history_links WHERE child=?');
     const dropSession=db.prepare('DELETE FROM sessions WHERE id=?');
     // FTS5 deletion can leave a 64-bit internal rowid on the connection.
     // node:sqlite reports lastInsertRowid even on subsequent DELETEs.
-    for(const stmt of [dropPairs,dropRows,unlink,dropSession])stmt?.setReadBigInts?.(true);
+    for(const stmt of [dropPairs,dropRows,dropProfile,unlink,dropSession])stmt?.setReadBigInts?.(true);
     const clear=(id:string)=>{dropPairs?.run(id);dropRows.run(id);};
     const add=(entry:Entry,messages:Message[])=>{
       const id=digest(entry.path);
@@ -93,6 +136,7 @@ export function beginIndex(root:string,run:string){
       else if(old)unlink.run(id);
       insertSession.run(id,entry.source,entry.harness,entry.project??null,Number(!!entry.subagent),entry.path,
         entry.sha256,run,JSON.stringify(entry.gaps));
+      if(isOfficeClient(entry.harness))profile.run(id,entry.profile,entry.id);
       if(old?.sha===entry.sha256)return;
       if(old)clear(id);
       let start=0;
@@ -109,13 +153,15 @@ export function beginIndex(root:string,run:string){
       }
     };
     const same=db.prepare('SELECT 1 FROM sessions WHERE harness=? AND sha=? LIMIT 1');
-    return {run,add,has:(entry:Entry)=>!!same.get(entry.harness,entry.sha256),
+    return {run,add,db,web:()=>webCoverage(db),has:(entry:Entry)=>!!same.get(entry.harness,entry.sha256),
       existing:(entry:Entry)=>exists.get(digest(entry.path))?.sha,
-      close:()=>db.close(),finish(completeSources?:string[],local?:{finished:string;status:string}){
-      // Keep the last successful snapshot of offline or unselected hosts.
-      // A successful rescan retires conversations no longer in that source.
-      for(const source of completeSources??[]){
-        for(const row of db.prepare('SELECT id FROM sessions WHERE source=? AND seen<>?').all(source,run)){
+      close:()=>db.close(),finish(scan?:Scan){
+      for(const [source,clients] of scan?.refreshed??[]){
+        const stale=db.prepare('SELECT s.id,s.harness,p.profile FROM sessions s LEFT JOIN office_profiles p ON s.id=p.sid WHERE source=? AND seen<>?');
+        for(const row of stale.all(source,run)){
+          const owner=clients.get(String(row.harness));
+          if(owner===undefined || owner!==null && owner!==row.profile)continue;
+          if(row.profile)dropProfile.run(row.id);
           clear(String(row.id));
           unlink.run(row.id);
           dropSession.run(row.id);
@@ -123,12 +169,15 @@ export function beginIndex(root:string,run:string){
       }
       // Imports share this index. Only an actual local collection can refresh
       // its date. Keep this small receipt in the same transaction as the rows.
-      if(local){
+      if(scan){
         db.exec('CREATE TABLE IF NOT EXISTS local_scan (id INTEGER PRIMARY KEY,run TEXT,finished TEXT,status TEXT)');
-        db.prepare('INSERT OR REPLACE INTO local_scan VALUES (1,?,?,?)').run(run,local.finished,local.status);
+        db.prepare('INSERT OR REPLACE INTO local_scan VALUES (1,?,?,?)').run(run,scan.finished,scan.status);
       }
-      db.prepare('INSERT OR REPLACE INTO state VALUES (1,?,?)').run(completeSources?run:previous?.run??run,Number(fts));
+      const deferred=rebuild && !rebuildPairs(db,root);
+      if(deferred)db.exec('DROP TABLE pairs');
+      db.prepare('INSERT OR REPLACE INTO state VALUES (1,?,?)').run(scan?run:previous?.run??run,Number(fts && !deferred));
       db.exec('COMMIT');
+      return deferred;
     }};
   }catch(error){db.close();throw error;}
 }

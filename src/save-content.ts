@@ -1,18 +1,21 @@
 import {createHash} from 'node:crypto';
-import {dirname,isAbsolute} from 'node:path';
+import {archiveDirectory} from './migration-paths.ts';
 import {rewriteClaudeArchive} from './claude-transcript.ts';
-import {defaultSaveRef} from './cli-paths.ts';
+import {defaultSaveRef} from './capsule-paths.ts';
 import {rewriteCodexLineage,validateCodexLineageArchive} from './codex-lineage.ts';
 import {assertDistributionRef} from './distribution.ts';
-import {automaticTextShare,portableWorkspace,projectChat,resourceRoot,withEvidence} from './save-chat.ts';
+import {automaticTextShare,projectChat,withEvidence} from './save-chat.ts';
+import {portableWorkspace,resourceRoot} from './portable-paths.ts';
 import {successfulReads} from './save-skills.ts';
 import {selectGitDelta} from './git-state.ts';
 import {treePaths} from './inspect.ts';
 import {maskPersonalPaths,relocateText,scrubText} from './paths.ts';
 import type {SaveContent} from './save-options.ts';
-import {jsonLines,storeSessionRows,verifiedObjectBuffers} from './session-io.ts';
+import {jsonLines} from './session-io.ts';
+import {nativeBytes, storeSessionRows} from './native-objects.ts';
 import {withStoreActivity} from './store-activity.ts';
-import {Store,canonical} from './store.ts';
+import {canonical} from './object-format.ts';
+import type {Store} from './store.ts';
 import {usedWorkspacePaths} from './tool-paths.ts';
 import {collectionSummary,type Image,type Json,type RecordValue,type TreeNode} from './types.ts';
 import {filterTree,skillResources,workspaceFilter,type WorkspaceMode} from './workspace-mode.ts';
@@ -25,7 +28,7 @@ function pathTransform(store:Store,source:Image,mode:SaveContent['paths']){
   const env=environment(store,source);
   const mappings:[string,string][]=[];
   const bind=(path:unknown,target:string)=>{
-    if(typeof path==='string' && isAbsolute(path) && dirname(path)!==path)mappings.push([path,target]);
+    if(typeof path==='string' && archiveDirectory(path))mappings.push([path,target]);
   };
   if(mode!=='keep'){
     bind(source.cwd,portableWorkspace);
@@ -56,8 +59,7 @@ function pathTransform(store:Store,source:Image,mode:SaveContent['paths']){
 
 function relocateSession(store:Store,image:Image,transform:ReturnType<typeof pathTransform>){
   const map=(row:RecordValue)=>transform.rewrite(row) as RecordValue;
-  const bytes=function*(){for(const id of image.native)yield* verifiedObjectBuffers(store.objectPath(id),id);};
-  const source=jsonLines(bytes(),Infinity);
+  const source=jsonLines(nativeBytes(store,image),Infinity);
   const rows=image.harness==='claude'?rewriteClaudeArchive(source,map):(function*(){for(const row of source)yield map(row);})();
   const lineage=image.harness==='codex'?rewriteCodexLineage(store,image,map):undefined;
   const native=lineage?.native??storeSessionRows(store,rows);

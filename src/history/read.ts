@@ -8,7 +8,7 @@ import {codexBuffers,compressedRollout} from '../codex-io.ts';
 import {codexLineageProjectionRows,resolveCodexLineage} from '../codex-lineage.ts';
 import {assertStamp,fileBuffers,jsonLines,prefixDigest,rowsFromFile,SessionChangedError,stamp} from '../session-io.ts';
 import {harnessHomes,type Harness} from '../harnesses/catalog.ts';
-import type {HistoryClient} from './options.ts';
+import {historyReaders,type HistoryClient} from './clients.ts';
 import {getHarnessAdapter} from '../harnesses/registry.ts';
 import {sqliteRows} from '../harnesses/dsh/sqlite.ts';
 import {assertDshJsonlCurrent} from '../harnesses/dsh/storage.ts';
@@ -30,7 +30,7 @@ export interface Session {
   gaps:Gap[];
 }
 export const problems=['permission-denied','changed','unreadable-session','unreadable-source','unsupported-database','no-visible-text'] as const;
-export type Problem={harness:Harness;reason:typeof problems[number];id?:string};
+export type Problem={harness:HistoryClient;reason:typeof problems[number];id?:string};
 export type SourceResult=Session|Problem;
 
 function failure(error:unknown,fallback:Problem['reason']):Problem['reason']{
@@ -118,7 +118,7 @@ function antigravity(root:string,path:string,out:Transcript){
 
 // Automatic local and SSH collection requires a history reader for each
 // format. Registering a handoff adapter alone must not expand that scope.
-const historyReaders=['pi','dsh','codex','claude','antigravity'] as const satisfies readonly Harness[];
+
 function project(harness:typeof historyReaders[number],root:string,source:string|IndexedSession){
   const out=new Transcript();
   if(typeof source!=='string'){
@@ -199,10 +199,13 @@ function versionsFor(root:string,profile:string,physical:Map<string,string|null>
   return {version,parent};
 }
 
-export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process.cwd(),reuse?:Reuse):Generator<SourceResult>{
+export function* readHistory(env:NodeJS.ProcessEnv=process.env,workspace=process.cwd(),reuse?:Reuse,selected?:readonly Harness[],
+  onClient?:(client:Harness)=>void):Generator<SourceResult>{
   const userHome=env.HOME||homedir();
   const seen=new Map<string,Set<string>>();
   for(const harness of historyReaders){
+    if(selected && !selected.includes(harness))continue;
+    onClient?.(harness);
     for(const root of harnessHomes(harness,env,userHome)){
       const profile=digest(harness,root);
       const issues:Problem[]=[];

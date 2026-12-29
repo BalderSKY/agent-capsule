@@ -19,6 +19,25 @@ const inputs=release.on.workflow_dispatch.inputs;
 const versionStep=release.jobs.package.steps.find((step:{id:string})=>step.id==='version');
 const createStep=release.jobs.release.steps.find((step:{id:string})=>step.id==='create');
 
+test('migration annotations identify doctor failures without displaying paths, refs or raw output',async()=>{
+  const {doctorFailure}=await import(join(import.meta.dir,'../scripts/migration-diagnostics.mjs'));
+  const privateText='private-fixture'.repeat(80);
+  const failure=(status:string,errors:string[])=>doctorFailure({
+    status:1,stderr:privateText,stdout:JSON.stringify({harnesses:[privateText],
+      store:{valid:false,path:privateText,seal:{status},errors}}),
+  });
+  expect(failure('changed',['Verified graph seal changed; revalidate the store'])).toBe(
+    'doctor exit=1 store=invalid seal=changed errors=1 causes=seal-unavailable');
+  expect(failure('invalid',['Error: EBUSY: '+privateText])).toBe(
+    'doctor exit=1 store=invalid seal=invalid errors=1 causes=EBUSY');
+  expect(failure('invalid',['Error: statement has been finalized '+privateText])).toBe(
+    'doctor exit=1 store=invalid seal=invalid errors=1 causes=statement-finalized');
+  expect(failure('verified',[privateText+': Error: Corrupt object '+privateText,privateText])).toBe(
+    'doctor exit=1 store=invalid seal=verified errors=2 causes=corrupt-object,other');
+  expect(failure(privateText,[privateText])).toBe('doctor exit=1 store=invalid seal=unknown errors=1 causes=other');
+  expect(doctorFailure({status:1,stdout:'{'+privateText,stderr:privateText})).toBe('doctor exit=1 no store report');
+});
+
 test('release notes separate the current baseline from historical checks and keep all evidence',()=>{
   const result=spawnSync(process.execPath,[join(import.meta.dir,'../.github/release-notes.ts')],{
     encoding:'utf8',env:{...process.env,GITHUB_SERVER_URL:'https://github.com',GITHUB_REPOSITORY:'example/capsule',GITHUB_SHA:sha},
@@ -98,7 +117,8 @@ test('Start commits the npm version to both plugins and only the matching market
   try {
     write('package.json','{"version":"2.4.5"}');
     write('docs/assets/readme/package.svg','fixture');
-    for(const doc of ['README.md','README.zh-CN.md'])write(doc,'agent-capsule-2.4.5.tgz');
+    write('docs/README.md','agent-capsule-2.4.5.tgz');
+    for(const doc of ['README.md','README.zh-CN.md'])write(doc,'Quickstart '+doc);
     for(const file of files)write(file,JSON.stringify(plugin));
     write(marketplace,JSON.stringify({plugins:[other,plugin]}));
     git('init','-q');
@@ -109,7 +129,8 @@ test('Start commits the npm version to both plugins and only the matching market
     expect(readFileSync(join(cwd,'output'),'utf8')).toBe('tag=v2.4.6\n');
     const {version}=JSON.parse(git('show','HEAD:package.json'));
     expect(version).toBe('2.4.6');
-    for(const doc of ['README.md','README.zh-CN.md'])expect(git('show','HEAD:'+doc)).toBe(`agent-capsule-${version}.tgz`);
+    expect(git('show','HEAD:docs/README.md')).toBe(`agent-capsule-${version}.tgz`);
+    for(const doc of ['README.md','README.zh-CN.md'])expect(git('show','HEAD:'+doc)).toBe('Quickstart '+doc);
     const updated={...plugin,version};
     expect(JSON.parse(git('show','HEAD:'+marketplace))).toEqual({plugins:[other,updated]});
     for(const file of files)expect(JSON.parse(git('show','HEAD:'+file))).toEqual(updated);

@@ -1,15 +1,19 @@
 // Plain data is the boundary between a desktop host and its filesystem worker.
 import {randomUUID} from 'node:crypto';
-import {homedir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
 import {existsSync,readdirSync} from 'node:fs';
-import {fork, load, save, saveCollection, type LoadOptions, type SaveOptions} from './image.ts';
+import {fork,type LoadOptions} from './image.ts';
 import {assertSessionUnchanged, discoverSessions, recentSessions, resolveWorkspace, type DiscoveredSession} from './session-discovery.ts';
 import {Store,sync} from './store.ts';
 import {assertDistributionRef} from './distribution.ts';
-import {createBundle,unbundle} from './bundle.ts';
+import {unbundle} from './bundle.ts';
+import {archive,exportSaved,type Archive} from './operations/export.ts';
 import {transferImage} from './image-transfer.ts';
+import {browserPlan,startBrowser} from './history/browser-recall.ts';
+import {isWebRange} from './history/browser-launch.ts';
+import {historyReaders} from './history/clients.ts';
+import {collectionSelection} from './history/harness-scope.ts';
 import {collectHistory,historyText,type Receipt} from './history/collect.ts';
 import {historyOutput} from './history/search.ts';
 import {sshSources} from './history/ssh.ts';
@@ -21,18 +25,23 @@ import {listRemotes, updateRemote} from './remotes.ts';
 import {worktreeRoots} from './worktree-roots.ts';
 import {imagesText,listStoredImages} from './cli-images.ts';
 import {chatCapture,chatHandoff,type ChatSource,type ChatMove,type CaptureSettings} from './chat-handoff.ts';
-import {hasStoredRef,loadSource} from './load-source.ts';
+import {hasStoredRef} from './load-source.ts';
+import {prepareLoad,type Activate} from './operations/load.ts';
+import {saveSelection,selectedSession} from './operations/save.ts';
 import {withStoreActivity} from './store-activity.ts';
 import {deriveWithReview,saveWithReview} from './share-review.ts';
-import {defaultSaveRef,restoreDestination} from './cli-paths.ts';
+import {defaultSaveRef,restoreDestination} from './capsule-paths.ts';
 export type {CaptureDescriptor} from './chat-handoff.ts';
+export type {Activate} from './operations/load.ts';
 import {checkUpdate,setupUpdateNotice,updateText} from './update-notifier.ts';
 import {integrationsCurrent,setupCapsule,setupText} from './host-setup.ts';
 import {companionSetupHint} from './onboarding-hint.ts';
 import {planWorkspace} from './plan.ts';
 import {nativeSSHTransfer} from './ssh.ts';
-import {desktopRestore,restoreCollection} from './desktop-restore.ts';
-import {runWorkflowCommand} from '../integrations/workflow.ts';
+import {inspectArchive} from './operations/inspect.ts';
+import {inspectImage,diffImages} from './inspect.ts';
+import {auditShare,readDenyTerms} from './share-audit.ts';
+import {collectStore} from './gc.ts';
 import type {Harness} from './types.ts';
 
 // Discovery binds a file stamp to the original row by identity. An opaque
@@ -58,23 +67,24 @@ function checkedRow(selected:DiscoveredSession|undefined) {
 }
 
 export type HostGrabOptions=NonNullable<Parameters<typeof grab>[4]>;
-export type Activate= (recovery:ReturnType<typeof load>)=>Promise<boolean>;
 function checkedSource(source:ChatSource):ChatSource {
   return 'descriptor' in source?source:{...source,selected:checkedRow(source.selected)};
 }
-interface Archive {output:string;base?:string;force?:boolean}
-async function archive(store:Store,image:string,options:Archive){
-  const {output,base}=options;
-  return createBundle(store,image,output,base,{force:options.force});
-}
-
-function historyNotice(receipt:Receipt){
-  const {directory,machine,status,complete,partial}=receipt;
-  const issues=receipt.sources.filter(s=>s.status!=='complete').length;
+function historyNotice(receipt:Receipt|Awaited<ReturnType<typeof transferHistory>>){
   const cli=fileURLToPath(new URL('../lib/cli.js',import.meta.url));
   const lookup={cli,args:['history','--json'],help:['history','--help'],read:['history','--session','<id>','--json']};
+  if('action' in receipt){
+    if(receipt.action==='import'){
+      const {web,imported,skipped,duplicates,conflicts}=receipt;
+      return web?JSON.stringify({web,imported,skipped,duplicates,conflicts,lookup}):undefined;
+    }
+    if(!receipt.history)return;
+    receipt=receipt.history;
+  }
+  const {directory,machine,status,complete,partial}=receipt;
+  const issues=receipt.sources.filter(s=>s.status!=='complete').length;
   return JSON.stringify({directory,machine,status,complete,partial,
-    sourcesWithGaps:issues,lookup});
+    sourcesWithGaps:issues,web:receipt.web,lookup});
 }
 
 export function operations(bridge:{verify():void; activate:Activate;registerDsh:NonNullable<HostGrabOptions['registerDsh']>}) {
@@ -82,18 +92,29 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
     recent,
     historyFile:async(args:string[],values:Record<string,unknown>,cwd:string)=>{
       const receipt=await transferHistory(args,values,cwd);
-      return {text:transferText(receipt,'/cap'),notice:receipt.action==='export' && receipt.history?historyNotice(receipt.history):undefined};
+      return {text:transferText(receipt,'/cap'),notice:historyNotice(receipt)};
     },
     history:(args:string[],values:Record<string,unknown>)=>historyOutput(args,values,'/cap'),
-    recall:async(cwd:string,scope:RecallScope)=>{
+    recall:async(cwd:string,scope:RecallScope,values?:Record<string,unknown>)=>{
       if(scope==='list'||scope==='choose'){
         const list=listedHosts();
         if(scope==='list'||list.hosts.length||list.incomplete)
           return {text:hostListText(list,'/cap'),notice:undefined};
         scope=[];
       }
-      const receipt=await collectHistory(sshSources(scope),undefined,undefined,cwd);
-      return {text:historyText(receipt,'/cap'),notice:historyNotice(receipt)};
+      const selected=values?collectionSelection(values):undefined;
+      const range=values?.['web-range'];
+      if(range!==undefined && (typeof range!=='string' || !isWebRange(range) || !selected?.web.length))
+        throw new Error('Choose a web source and a range of since, year or all.');
+      if(selected && !selected.native.length && (!Array.isArray(scope)||scope.length))
+        throw new Error('Choose at least one coding client for SSH collection.');
+      const plan=browserPlan(selected?.web??[],!selected || (String(values?.harness).toLowerCase()==='all' && !range),range);
+      const filter=selected?.native.length===historyReaders.length?undefined:selected?.native;
+      const receipt=selected && !selected.native.length && !selected.office.clients.length?undefined:
+        await collectHistory(sshSources(scope,filter),undefined,undefined,cwd,filter,undefined,selected?.office);
+      const link=await startBrowser(plan);
+      return {text:[receipt && historyText(receipt,'/cap',false),link.text].filter(Boolean).join('\n'),
+        notice:receipt?historyNotice(receipt):undefined};
     },
     sessions:async(options:Parameters<typeof querySessions>[0])=>{
       const {shown,candidates,total,truncated,scanLimited}=await querySessions(options);
@@ -123,10 +144,7 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
       const {snapshot,options}=await chatCapture(store,checkedSource(source),settings,bridge.verify);
       if(options.newRef)options.ref=defaultSaveRef(store,options.workspace);
       const saved=await saveWithReview(store,{...settings,ref:options.ref!},target=>snapshot(options,target));
-      if(output){
-        try{await archive(store,saved.image,output);}
-        catch(error){throw new Error('Saved '+options.ref+' ('+saved.image+'), but export failed. '+(error instanceof Error?error.message:error));}
-      }
+      if(output)await exportSaved(store,saved,output);
       return saved;
     }),
     saveMany:(root:string,workspace:string,request:{rows?:DiscoveredSession[];recent?:number;harness?:Harness;constrainWorkspace?:boolean},
@@ -155,20 +173,11 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
         for(const row of selected)assertSessionUnchanged(row);
       }else throw new Error('Choose sessions to save.');
       const ref=settings.ref??defaultSaveRef(store,selected[0].workspace);
-      const items:SaveOptions[]=selected.map(row=>({
-        ...settings,ref,harness:row.harness,session:row.session,record:row.record,workspace:row.workspace,
-        workspaceAlias:row.association!=='runtime_workspace_roots' && row.nativeCwd!==row.workspace?row.nativeCwd:undefined,
-        verifySelection:()=>assertSessionUnchanged(row),
-      }));
-      const saved=await saveWithReview(store,{...settings,ref},target=>items.length>1
-        ? saveCollection(target,selected.map((row,i)=>({
-            options:items[i],title:sessionTitle(row),updatedAtMs:row.updatedAtMs??row.completedAtMs,
-          })))
-        : save(target,items[0]));
-      if(output){
-        try{await archive(store,saved.image,output);}
-        catch(error){throw new Error('Saved '+ref+' ('+saved.image+'), but export failed. '+(error instanceof Error?error.message:error));}
-      }
+      const saved=await saveSelection(store,selected.map(row=>({
+        options:{...settings,ref,...selectedSession(row)},
+        title:sessionTitle(row),updatedAtMs:row.updatedAtMs??row.completedAtMs,
+      })));
+      if(output)await exportSaved(store,saved,output);
       return {...saved,ref,count:selected.length};
     }),
     rm:(root:string,name:string)=>new Store(root).removeRef(name),
@@ -185,10 +194,7 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
       if(!settings.content)throw new Error('Missing save settings');
       const store=new Store(root);
       const saved=await deriveWithReview(store,selector,{...settings,content:settings.content});
-      if(output){
-        try{await archive(store,saved.image,output);}
-        catch(error){throw new Error('Saved '+saved.ref+' ('+saved.image+'), but export failed. '+(error instanceof Error?error.message:error));}
-      }
+      if(output)await exportSaved(store,saved,output);
       return saved;
     }),
     export:(root:string,image:string,output:Archive)=>{
@@ -202,8 +208,14 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
     transfer:(root:string,direction:'push'|'pull',image:string,address:string,
       options:{ref?:string;expected?:string|null;installRemote?:boolean})=>
       transferImage(new Store(root),direction,image,address,options),
-    workflow:(root:string,command:string,args:string[],values:Parameters<typeof runWorkflowCommand>[3],cwd:string)=>
-      runWorkflowCommand(new Store(root),command,args,values,value=>value==='~'?homedir():resolve(cwd,value.startsWith('~/')?join(homedir(),value.slice(2)):value)),
+    inspect:async(root:string,command:'inspect'|'audit',selector:string,options:{file:string;useStore:boolean;denyTermsFile?:string})=>{
+      const store=new Store(root);
+      const audit={denyTerms:options.denyTermsFile?readDenyTerms(options.denyTermsFile):undefined};
+      const archive=await inspectArchive(command,options.file,audit,options.useStore?store:undefined);
+      return JSON.stringify(archive??(command==='inspect'?inspectImage(store,selector):auditShare(store,selector,audit)),null,2);
+    },
+    diff:(root:string,left:string,right:string)=>JSON.stringify(diffImages(new Store(root),left,right),null,2),
+    gc:(root:string,options:Parameters<typeof collectStore>[1])=>JSON.stringify(collectStore(new Store(root),options),null,2),
     fork:(root:string,image:string,ref?:string,exclusive=false)=>{
       const store=new Store(root);
       if(!exclusive)return fork(store,image,ref);
@@ -217,29 +229,20 @@ export function operations(bridge:{verify():void; activate:Activate;registerDsh:
     open:(root:string,selector:string,cwd:string,target:Harness,options:LoadOptions,
       job:{into?:string;here:boolean;isolated:boolean;activate:boolean;direct:boolean;ref?:string})=>withStoreActivity(root,async()=>{
       const store=new Store(root);
-      const received=await loadSource(store,selector,{cwd,destination:job.into,ref:job.ref});
-      const image=received?.image??store.resolve(selector);
-      const collection=store.collection(image);
+      const prepared=await prepareLoad(store,selector,{cwd,destination:job.into,ref:job.ref});
       const loadOptions={...options,...(job.direct?{registerDsh:bridge.registerDsh}:{})};
-      if(collection){
+      if(prepared.kind==='collection'){
         // A single Pi attach stages a switch with rollback. A batch registers
         // all members in the requested host and leaves the current chat open.
         const isolated=job.isolated && !(job.activate && options.attach);
-        return restoreCollection(store,image,collection.members.map(member=>({member,target})),
-          {project:cwd,into:job.into,here:job.here,isolated,loadOptions});
+        const receipt=await prepared.restore(target,{project:cwd,into:job.into,here:job.here,isolated,loadOptions});
+        return receipt.restored;
       }
-      if(!job.isolated)return desktopRestore(store,image,target,cwd,job.into,job.here,loadOptions);
-      const destination=job.into??restoreDestination(image);
-      const activate=job.activate;
-      let undo:(()=>void)|undefined,commit:(()=>void)|undefined;
-      const recovery=load(store,image,destination,target,{...options,
-        freshSession:activate&&target==='dsh',
-        ...(activate&&options.attach?{onAttachRollback:(rollback:()=>void,accept:()=>void)=>{undo=rollback;commit=accept;}}:{})});
-      if(activate){
-        try{if(await bridge.activate(recovery))commit?.();else undo?.();}
-        catch(error){undo?.();throw error;}
-      }
-      return recovery;
+      return prepared.restore(target,job.isolated
+        ?{isolated:true,destination:job.into??restoreDestination(prepared.root),
+          loadOptions:{...options,freshSession:job.activate&&target==='dsh'},
+          activate:job.activate?recovery=>bridge.activate(recovery):undefined}
+        :{isolated:false,project:cwd,into:job.into,here:job.here,loadOptions});
     }),
   };
 }

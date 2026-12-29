@@ -1,15 +1,16 @@
+import {nativeAdmission} from '../../json-admission.ts';
 import {writeFileSync} from 'node:fs';
 import {basename,join,resolve} from 'node:path';
 import {desktopMessages,humanPreview} from '../../desktop-text.ts';
 import {scrubText} from '../../paths.ts';
-import {portableWorkspace} from '../../save-chat.ts';
+import {portableWorkspace} from '../../portable-paths.ts';
 import {MAX_SESSION_RECORD_BYTES,SessionChangedError,stamp,writeJsonRows} from '../../session-io.ts';
 import {harnessDialects} from '../tool-catalog.ts';
 import type {HarnessAdapter,SessionRecord} from '../types.ts';
 import type {SaveOptions} from '../../image.ts';
 import {check} from './durable.ts';
 import {instances,listMain,readMain} from './source.ts';
-import {roamHeader,roamSourceId,validateRoam} from './archive.ts';
+import {roamHeader,roamSourceId} from './archive.ts';
 import {roamReceiver} from './receiver.ts';
 
 type Main=ReturnType<typeof readMain>;
@@ -44,7 +45,8 @@ export function roamOptions(options:SaveOptions):SaveOptions {
 
 export const piRoamAdapter:HarnessAdapter<'pi-roam'>={
   id:'pi-roam',dialect:harnessDialects['pi-roam'],visibleMessages:desktopMessages,
-  captureFiles:'sidecars',admission:'stream',caller:null,receiver:roamReceiver,
+  ...nativeAdmission('pi-roam'),
+  captureFiles:'sidecars',caller:null,receiver:roamReceiver,
   *files(home,includeSkipped){
     for(const instance of instances(home)){
       try{
@@ -101,6 +103,5 @@ export const piRoamAdapter:HarnessAdapter<'pi-roam'>={
       memory:{payload:'bounded-records',recordLimitBytes:MAX_SESSION_RECORD_BYTES,index:'bounded-linear',
         metadata:'surface positions, validator coordinates and v1 object identifiers'}};
   },
-  validateSegment:validateRoam,
   sourceId:roamSourceId,
 };

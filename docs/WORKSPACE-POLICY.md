@@ -15,7 +15,7 @@ On macOS, Capsule ships a compact universal helper binary (`sh scripts/build-wor
 | `none` | An empty workspace tree without Git history (explicit `-I` paths are still included). |
 | `used` | Existing workspace files identified in the selected sessions’ tool calls. |
 | `git` | A delta from a required base commit. Includes local commits, staged and unstaged patches, eligible untracked files and explicit file selections. |
-| `all` | Filtered project files and the full Git metadata snapshot when present. Reserve this mode for private backups. |
+| `all` | Filtered project files without `.git`. Use this for a private, offline working copy. |
 
 Project instructions and skills are selected independently with `-s none|local|auto` (default `local`), conversation detail with `-c text|calls|full` (default `full`), and path handling with `-p keep|remap|mask` (default `keep`). The `--share` preset combines `-c text -w none -s auto -p remap`.
 
@@ -39,7 +39,7 @@ Out of the box, `save` skips untracked local environments and build outputs at a
 
 `.venv`, `venv`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.tox`, `.next`, `.nuxt`, `dist`, `build`, `target`
 
-In `all` mode, tracked files in these directories are still captured along with their parent folders. Pass `--include-ephemeral` if you explicitly want untracked build or environment folders included (`.capsuleignore`, credential redaction, and `.capsule-policy.json` rules still apply). `.git` is always omitted from the workspace file tree because full repository captures snapshot Git state in a dedicated plane.
+In `all` mode, tracked files in these directories are still captured along with their parent folders. Pass `--include-ephemeral` if you explicitly want untracked build or environment folders included (`.capsuleignore`, credential redaction, and `.capsule-policy.json` rules still apply). `.git` is always omitted from the workspace file tree and `-w all` does not preserve commit history.
 
 Symbolic links pointing outside the workspace root—including chains that escape through an intermediate link—are skipped by default and listed under `report.skippedExternalSymlinks` as well as in the policy manifest. Pruned cache directories aren’t traversed just to inventory internal symlinks (their entries carry `allocationIncomplete`). Pass `--strict-symlinks` during capture to abort on the first escaping symlink; on restore, Capsule always rejects any archive containing an escaping link.
 
@@ -107,7 +107,17 @@ Restoring a capsule writes the contract into `recovery.json` (`policyManifest` p
 cap rebuild --recovery /path/to/restored/recovery.json --sandbox
 ```
 
-Capsule runs `argv` inside `srt` with read access scoped to the workspace, writes restricted to the declared cache paths, an empty credential environment, and network access disabled. It verifies lockfile digests both before and after execution, checks every output’s byte count and SHA-256, and writes the pass/fail verdict atomically to `rebuild-verification.json`.
+Capsule runs `argv` inside `srt`. It requests read access to the workspace, write access to the declared cache paths and an empty network allowlist. It verifies lockfile digests both before and after execution, checks every output’s byte count and SHA-256, and writes the pass/fail verdict atomically to `rebuild-verification.json`.
+
+### Windows isolation limits
+
+Use the [native Windows setup](../INSTALL.md#optional-native-windows-rebuild) on x64 or ARM64. Prefer a portable declaration such as `["node", "build.mjs"]` with a machine-wide runtime. Arguments are passed literally. Batch files need an explicit interpreter. A Linux executable path in a saved command still requires a compatible environment.
+
+Node normally inspects every parent directory when it loads a script. If Windows denies that lookup, Capsule adds `--preserve-symlinks-main` only for a direct Node script whose regular file resolves to the same path through the Windows filesystem API. The script receives its original arguments. This does not grant access to the parent directories or change dependency resolution.
+
+Windows uses the alpha `srt-win` backend. The build runs as a dedicated local user with its own profile, a restricted token and a process job. SRT checks the Windows Filtering Platform rules before launch. Direct connections and proxy requests are restricted, but the filter does not cover every Windows service, including traffic sent on behalf of a process by the SMB client. The account can still read files already accessible to it and write to its own profile and publicly writable locations. Use trusted builds on a private machine.
+
+Capsule refuses an existing SRT profile read grant, grants literal output paths and rejects links along declared paths. For a missing single-file target it first creates an empty file so the parent directory stays read-only. Prefer a directory rule for tools that create temporary siblings or rename files into place. After the command, Capsule resets SRT and asks it to forget newly granted write paths. An interruption can leave permissions behind. Inspect `srt-win.exe user status` before removing a specific stale grant with `srt-win.exe acl forget <path>`. Other SRT sessions on the machine can read a retained write directory.
 
 ## Regression Coverage
 

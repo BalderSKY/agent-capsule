@@ -1,15 +1,53 @@
 import {expect,test} from 'bun:test';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join,resolve} from 'node:path';
 import {createBundle,unbundle} from '../src/bundle.ts';
 import {getHarnessAdapter,registeredHarnesses,restorableHarnesses} from '../src/harnesses/registry.ts';
 import {load,save} from '../src/image.ts';
-import {validateNativeStream} from '../src/json-admission.ts';
+import {nativeAdmission,validateNativeStream} from '../src/json-admission.ts';
 import {Store} from '../src/store.ts';
 import {translateBuiltinCall,translateBuiltinResult} from '../src/tool-dialects.ts';
 import {relocateBuiltinPaths} from '../src/tool-paths.ts';
 import {writeAntigravityFixture} from './antigravity-fixture.ts';
+
+test('offline admission and the live adapters use the same native format checks',()=>{
+  for(const host of registeredHarnesses){
+    const format=nativeAdmission(host),adapter=getHarnessAdapter(host);
+    expect(adapter.admission).toBe(format.admission);
+    expect(adapter.validateSegment).toBe(format.validateSegment);
+  }
+});
+
+async function bundledSources(entry:string){
+  const root=resolve(import.meta.dir,'..');
+  const build=await Bun.build({root,entrypoints:[join(root,entry)],target:'node',packages:'external',metafile:true});
+  const inputs=Object.keys(build.metafile!.inputs).map(file=>file.replaceAll('\\','/'));
+  expect(inputs.some(file=>file.endsWith(entry))).toBe(true);
+  return inputs;
+}
+
+test('the store loads archive readers without loading transports or live adapters',async()=>{
+  const inputs=await bundledSources('src/store.ts');
+  expect(inputs.filter(file=>/src\/(distribution|harnesses\/registry|harnesses\/[^/]+\/adapter)\.ts$/.test(file))).toEqual([]);
+});
+
+test('Pi Roam can discover history without loading save projections or the harness registry',async()=>{
+  const inputs=await bundledSources('src/harnesses/pi-roam/adapter.ts');
+  expect(inputs.filter(file=>/src\/(save-chat|convert-stream|harnesses\/registry)\.ts$/.test(file))).toEqual([]);
+});
+
+test('the shared Roam inbox and history protocol run without the plugin SDK or a Capsule checkout',async()=>{
+  const root=resolve(import.meta.dir,'..');
+  const protocol=['integrations/pi-roam/history.ts','integrations/pi-roam/inbox.ts'];
+  const build=await Bun.build({root,entrypoints:protocol.map(file=>join(root,file)),target:'node',packages:'external',metafile:true});
+  const inputs=build.metafile!.inputs;
+  // Bun reports input paths relative to the runner's working directory.
+  expect(Object.keys(inputs).map(file=>resolve(file)).sort()).toEqual(protocol.map(file=>join(root,file)));
+  for(const {imports} of Object.values(inputs)){
+    for(const dependency of imports)if(dependency.external)expect(dependency.path).toStartWith('node:');
+  }
+});
 
 for(const target of restorableHarnesses){
   test('Antigravity historical calls respect '+target+' tool roster, binding and original output',()=>{
