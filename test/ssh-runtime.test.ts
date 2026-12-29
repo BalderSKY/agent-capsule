@@ -4,9 +4,9 @@ import {createHash} from 'node:crypto';
 import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {remotePrefix} from '../src/ssh-login.ts';
+import {remotePrefix} from '../src/transport/ssh/login.ts';
 import {version} from '../package.json' with {type:'json'};
-import {remoteTransport} from '../src/ssh-remote.ts';
+import {remoteTransport} from '../src/transport/ssh/remote.ts';
 
 const roots:string[]=[];
 afterEach(()=>{for(const root of roots.splice(0))rmSync(root,{recursive:true,force:true});});

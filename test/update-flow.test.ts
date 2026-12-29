@@ -4,7 +4,7 @@ import {copyFileSync,existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,r
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {remotePrefix} from '../src/ssh-login.ts';
+import {remotePrefix} from '../src/transport/ssh/login.ts';
 import {version} from '../package.json';
 
 const repo=resolve(import.meta.dir,'..');

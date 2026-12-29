@@ -6,7 +6,7 @@ import {homedir} from 'node:os';
 import {delimiter,join,resolve} from 'node:path';
 import {terminalAnswer} from './cli-confirm.ts';
 import {name,packageRoot} from './integration-files.ts';
-import {bunInstall,remotePrefix} from './ssh-login.ts';
+import {bunInstall,remotePrefix} from './transport/ssh/login.ts';
 import {updateText,type UpdateResult} from './update-notifier.ts';
 
 function installLocation(){

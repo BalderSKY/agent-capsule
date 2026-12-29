@@ -1,13 +1,14 @@
 import {readFileSync} from 'node:fs';
-import {posixShellWord as shellWord} from './platform/shell.ts';
-import {remotePrefix} from './ssh-login.ts';
-import {selectRuntime} from './ssh-runtime.ts';
-import {cliVersion} from './integration-files.ts';
+import {join} from 'node:path';
+import {cliVersion,packageRoot} from '../../integration-files.ts';
+import {posixShellWord as shellWord} from '../../platform/shell.ts';
+import {remotePrefix} from './login.ts';
+import {selectRuntime} from './runtime.ts';
 
 // The first protocol frames or the history reader may already be on stdin.
 // Keep all probes and installer output off both protocol descriptors.
 export function prepareRemote(operation:string){
-  const installer=readFileSync(new URL('../lib/ssh-bootstrap.cjs',import.meta.url),'utf8');
+  const installer=readFileSync(join(packageRoot,'lib','ssh-bootstrap.cjs'),'utf8');
   // SSH uses the account's login shell. Run globs and functions under sh
   // even when that shell is zsh with unmatched glob errors enabled.
   return 'exec /bin/sh -c '+shellWord(`

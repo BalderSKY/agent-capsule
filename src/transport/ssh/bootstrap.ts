@@ -5,7 +5,7 @@ import {accessSync,constants,lstatSync,readFileSync,realpathSync} from 'node:fs'
 import {dirname,join,resolve,sep} from 'node:path';
 import lt from 'semver/functions/lt';
 import valid from 'semver/functions/valid';
-import {bunInstall,installLoginCommands,remotePrefix} from './ssh-login.ts';
+import {bunInstall,installLoginCommands,remotePrefix} from './login.ts';
 
 const home=process.env.HOME!,prefix=join(home,remotePrefix),target=process.argv[1];
 const executable=(file:string)=>{

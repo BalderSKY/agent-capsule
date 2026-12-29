@@ -1,7 +1,7 @@
 import {t3Provider,type T3Receipt} from './harnesses/t3code/target.ts';
 import {harnessCatalog,harnessHome,requireReceiver} from './harnesses/catalog.ts';
 import {progress} from './progress.ts';
-import {remoteTransport} from './ssh-remote.ts';
+import {remoteTransport} from './transport/ssh/remote.ts';
 import {capsuleHome,storePath} from './capsule-paths.ts';
 import {resumeCommand,shellWord} from './cli-paths.ts';
 import {desktopRestore} from './desktop-restore.ts';

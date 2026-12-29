@@ -39,7 +39,7 @@ const reader=await Bun.build({root,entrypoints:[join(root,'src/history/send.ts')
 if(!reader.success || reader.outputs.length!==1)throw new AggregateError(reader.logs,'Could not build the history reader');
 writeFileSync(join(lib,'history-reader.js'),await reader.outputs[0].text());
 // Bundle the version comparison for hosts where no dependencies exist yet.
-const bootstrap=await Bun.build({root,entrypoints:[join(root,'src/ssh-bootstrap.ts')],target:'node',format:'cjs',minify:true});
+const bootstrap=await Bun.build({root,entrypoints:[join(root,'src/transport/ssh/bootstrap.ts')],target:'node',format:'cjs',minify:true});
 if(!bootstrap.success || bootstrap.outputs.length!==1)throw new AggregateError(bootstrap.logs,'Could not build the SSH installer');
 const license=readFileSync(join(root,'node_modules','semver','LICENSE'),'utf8');
 writeFileSync(join(lib,'ssh-bootstrap.cjs'),'/* semver\n'+license+'*/\n'+await bootstrap.outputs[0].text());
