@@ -15,13 +15,13 @@
 
 ## 安装
 
-**在聊天里**，把这句话发给 Agent。
+**在聊天里**，把下面这句话发给 Codex、Claude Code、DSH、Pi 或 Antigravity。
 
 ```text
 请按 https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md 安装 Agent Capsule。
 ```
 
-客户端弹出权限确认时点「允许」。经常用的话，可以为 cap 选「始终允许」，或把当前会话切到自动执行模式。
+按提示授权，Agent 会告诉你哪些客户端已就绪、是否需要新开对话。装好后，可以[换个客户端续聊](#换个客户端续聊)、[汇总聊天记录](#汇总和检索聊天记录)，或[做一次年度回顾](#年度汇总)。
 
 **在终端里**，准备好 Node.js 22.13+ 和 npm。[Windows PowerShell](docs/USAGE.zh-CN.md#原生-windows) 下请统一用 `npm.cmd` 和 `cap.cmd`。
 
@@ -50,20 +50,49 @@ Codex、Claude Code、DSH 和 Pi 支持双向迁移。Antigravity 能导出会�
 
 [只用 Codex 体验样例](docs/USAGE.zh-CN.md#体验样例) · [免账号离线体验](examples/quickstart/README.md) · [观看交接演示](docs/assets/demos/claude-to-codex-cli.mp4)
 
-## 找回之前的讨论
+## 汇总和检索聊天记录
 
-**在聊天里**，先说「用 cap 汇总这台电脑上的聊天」。看到收录的编程和办公客户端、办公账号数后，接着问「当时为什么把缓存过期时间设得这么短？帮我找到原来的对话，我想接着做。」
+**在聊天里**，按聊天来源选一段发给 Agent。
 
-**在终端里**，在任意目录运行以下两行。
+**只汇总本机**
+
+```text
+请用 cap 只汇总这台电脑上的编程和办公聊天。
+```
+
+**本机和 SSH 远端**
+
+```text
+先用 cap 列出 SSH 主机让我选，再汇总本机和所选主机的聊天。
+```
+
+**只收集网页聊天**
+
+```text
+请用 cap 带我设置浏览器扩展，只收集 ChatGPT 和 Gemini 网页端的聊天。
+```
+
+**本机、SSH 远端和网页一起汇总**
+
+```text
+先用 cap 列出 SSH 主机让我选，再汇总本机和所选主机的聊天。
+然后带我用浏览器扩展收集 ChatGPT 和 Gemini 的网页聊天。
+```
+
+**通过 SSH 汇总时**，cap 会按需在你选的主机上安装或更新 Capsule，收集远端编程客户端的会话。[跨设备检索](docs/USAGE.zh-CN.md#跨设备检索)
+
+**收集网页聊天时**，按引导在 Chrome、Chromium、Edge 或 Brave 中加载扩展，登录所选网站。扩展会逐个打开侧栏里的会话。如果聊天记录多，首次收集可能需要较长时间。保持收集窗口打开，直到显示结果。[网页收集步骤](docs/USAGE.zh-CN.md#导入网页聊天)
+
+汇总后，直接追问「上个月有哪些问题还没解决？帮我找到当时的对话。」
+
+**在终端里**，在任意目录运行以下两行，把「缓存」换成你聊过的关键词。
 
 ```sh
 cap recall --local
 cap history "缓存"
 ```
 
-有桌面环境时，汇总结果会附上 [ChatGPT 和 Gemini 收集链接](docs/USAGE.zh-CN.md#导入网页聊天)。想把网页聊天也收进来，5 分钟内点开即可，不需要就忽略。链接可用 Chrome、Chromium、Edge 或 Brave 打开。Mac 用户也可以运行 `cap recall --safari`，用 Safari 免扩展收集。
-
-[跨项目查找](docs/USAGE.zh-CN.md#日常汇总与回查) · [跨设备检索](docs/USAGE.zh-CN.md#跨设备检索)
+运行 `cap recall` 可以选择 SSH 主机和网站。桌面端汇总结果里的网页收集链接在 5 分钟内有效。Mac 用户也可以运行 `cap recall --safari`，用 Safari 免扩展收集。[更多检索示例](docs/USAGE.zh-CN.md#日常汇总与回查)
 
 ## 还能做什么
 
@@ -74,7 +103,13 @@ cap history "缓存"
 
 ### 年度汇总
 
-新开一个对话，试着这样问 Agent。
+[Capsule Recap](https://github.com/agentcapsule/recap) 技能可以把一年的聊天做成年度胶囊，里面有一封写给你的长信和一张可以分享的海报。新开一个对话，把下面这句话发给 Agent。
+
+```text
+请从 GitHub 仓库 agentcapsule/recap 安装 capsule-recap 技能，带我生成 2026 年度胶囊。
+```
+
+也可以直接问 Agent，这一年你有哪些变化。
 
 > 请使用 cap 尽可能回顾这一年来你所认识的我。有哪些事让我改变了想法？你是从哪几次对话里发现的？
 

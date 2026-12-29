@@ -15,13 +15,13 @@
 
 ## Install
 
-**In chat** · Send your agent this line.
+**In chat** · Send this line to Codex, Claude Code, DSH, Pi or Antigravity.
 
 ```text
 Install Agent Capsule using https://github.com/agentcapsule/agent-capsule/blob/main/INSTALL.md
 ```
 
-Approve access when prompted. For repeated use, you can choose **Always allow** for cap or switch the current chat to Auto.
+Approve access when prompted. Your agent will tell you which clients are ready and whether to start a new chat. From there, [continue in another client](#continue-in-another-client), [collect and search chats](#collect-and-search-chats) or [review your year](#your-year-in-review).
 
 **In a terminal** · Use Node.js 22.13+ and npm. In [Windows PowerShell](docs/USAGE.md#native-windows), use `npm.cmd` and `cap.cmd` throughout.
 
@@ -50,20 +50,49 @@ Codex, Claude Code, DSH and Pi support two-way transfers. Antigravity can export
 
 [Try a sample with just Codex](docs/USAGE.md#try-a-sample) · [Offline walkthrough without an account](examples/quickstart/README.md) · [Watch a handoff](docs/assets/demos/claude-to-codex-cli.mp4)
 
-## Find a past decision
+## Collect and search chats
 
-**In chat** · Ask “Use cap to collect chats on this computer.” You’ll see which coding and office apps were included and how many local office accounts were found. Then ask “Why did we choose a short cache lifetime? Find the original discussion so I can pick it up.”
+**In chat** · Pick the prompt that matches where your chats are.
 
-**In a terminal** · Run these from any folder.
+**This computer only**
+
+```text
+Use cap to collect chats only from coding and office apps on this computer.
+```
+
+**This computer and SSH hosts**
+
+```text
+Use cap to list my SSH hosts, then collect chats from this computer and the hosts I choose.
+```
+
+**Web chats only**
+
+```text
+Use cap to help me set up the browser extension and collect only my ChatGPT and Gemini web chats.
+```
+
+**This computer, SSH hosts and web chats**
+
+```text
+Use cap to list my SSH hosts, then collect chats from this computer and the hosts I choose.
+Next, help me collect my ChatGPT and Gemini chats with the browser extension.
+```
+
+**Over SSH**, Capsule collects chats from coding clients on the hosts you select. It installs or updates itself there as needed. [Search across computers](docs/USAGE.md#search-across-computers)
+
+**For web chats**, follow the prompts to load the extension in Chrome, Chromium, Edge or Brave and sign in to the sites you chose. The extension opens each chat in the sidebar, so the first run can take a while if you have a long history. Keep the collection window open until you see the results. [Web collection guide](docs/USAGE.md#import-web-chats)
+
+Once your chats are ready, try asking “What questions did we leave open last month? Show me the conversations where they came up.”
+
+**In a terminal** · Run these from any folder. Replace “cache” with a word from a past chat.
 
 ```sh
 cap recall --local
 cap history "cache"
 ```
 
-On a desktop, the result includes a [ChatGPT and Gemini link](docs/USAGE.md#import-web-chats). Open it within five minutes to include web chats, or ignore it. Open the link in Chrome, Chromium, Edge or Brave. On a Mac, run `cap recall --safari` to collect in Safari without an extension.
-
-[Search across projects](docs/USAGE.md#find-past-chats) · [Search across computers](docs/USAGE.md#search-across-computers)
+Run `cap recall` to choose SSH hosts and websites. On a desktop, the web collection link in the results is valid for five minutes. On a Mac, run `cap recall --safari` to use Safari without an extension. [More search examples](docs/USAGE.md#find-past-chats)
 
 ## More ways to use Capsule
 
@@ -74,7 +103,13 @@ On a desktop, the result includes a [ChatGPT and Gemini link](docs/USAGE.md#impo
 
 ### Your year in review
 
-Try this in a new chat.
+[Capsule Recap](https://github.com/agentcapsule/recap) is a separate skill that turns a year of chats into a personal review, a letter to you and a poster you can share. Send this in a new chat.
+
+```text
+Install the capsule-recap skill from agentcapsule/recap on GitHub and guide me through my 2026 review.
+```
+
+For a quick reflection, ask your agent directly.
 
 > Use cap to look beyond our most recent chats. What did I change my mind about this year, and which conversations show it?
 
