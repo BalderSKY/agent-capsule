@@ -32,6 +32,11 @@ test('the store loads archive readers without loading transports or live adapter
   expect(inputs.filter(file=>/src\/(distribution|harnesses\/registry|harnesses\/[^/]+\/adapter)\.ts$/.test(file))).toEqual([]);
 });
 
+test('graph proof storage is independent of the store, archive formats and clients',async()=>{
+  const inputs=await bundledSources('src/storage/graph/seal.ts');
+  expect(inputs.filter(file=>/src\/(store\.ts|distribution\.ts|(?:graph|json)-admission\.ts|harnesses\/|history\/)/.test(file))).toEqual([]);
+});
+
 test('Pi Roam can discover history without loading save projections or the harness registry',async()=>{
   const inputs=await bundledSources('src/harnesses/pi-roam/adapter.ts');
   expect(inputs.filter(file=>/src\/(save-chat|convert-stream|harnesses\/registry)\.ts$/.test(file))).toEqual([]);

@@ -1,5 +1,5 @@
 import {listenHTTP} from './http-listener.ts';
-import type {VerifiedGraph} from './storage/graph/seal.ts';
+import type {VerifiedGraph} from './storage/graph/types.ts';
 import {withStoreActivity} from './store-activity.ts';
 import {markTransfer,finishUpload} from './gc.ts';
 import { createHash, timingSafeEqual } from 'node:crypto';

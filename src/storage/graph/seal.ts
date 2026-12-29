@@ -11,18 +11,8 @@ import {encodeTail, loadTail, tailName, TailReader, writeTail, type Tail} from '
 import {statForHandle} from '../../session-io.ts';
 import { DatabaseSync, sqliteBlob } from '../../sqlite.ts';
 import {onStoreIdle} from '../../store-activity.ts';
+import type {GraphDelta, SealReader, VerifiedGraph} from './types.ts';
 
-export interface VerifiedGraph {
-  readonly root: string;
-  readonly size: number;
-  has(id: string): boolean;
-  ids(base?: string | null): Iterable<string>;
-}
-export type RoleDetails = Map<string, Map<string, string>>;
-export interface GraphDelta {
-  root: string; base?: string; size: number; added: Set<string>; roles: RoleDetails;
-}
-export type SealReader = Pick<SqlSealReader, 'hasCopy'|'graph'|'role'|'inheritedRoleIds'|'fileVerified'|'filesVerified'|'path'|'audit'>;
 function fileStamp(path: string, byHandle=false): string {
   const s = byHandle ? statForHandle(path) : statSync(path, { bigint: true });
   return [s.dev, s.ino, s.size, s.ctimeNs, s.mtimeNs, s.mode].join('/');
@@ -71,7 +61,7 @@ export function discardGraphSeal(root: string, exclusive=false) {
   for (const suffix of ['', '-journal', '-shm', '-wal']) rmSync(database(root) + suffix, { force: true });
 }
 
-class SqlSealReader {
+class SqlSealReader implements SealReader {
   private readonly size;
   private readonly member;
   private readonly roleIn;

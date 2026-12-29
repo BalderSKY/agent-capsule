@@ -6,7 +6,7 @@ import {withStoreActivity} from './store-activity.ts';
 import {readSeal,sealDelta} from './storage/graph/seal.ts';
 import {examineGraph,hasVerifiedGraph,validateDistributionGraph} from './graph-admission.ts';
 export {hasVerifiedGraph,validateDistributionGraph,verifiedGraph} from './graph-admission.ts';
-export type {VerifiedGraph} from './storage/graph/seal.ts';
+export type {VerifiedGraph} from './storage/graph/types.ts';
 
 export function assertDistributionRef(name: string): void {
   if (typeof name !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(name)
