@@ -1,7 +1,7 @@
 {
   "name": "agent-capsule",
   "displayName": "Agent Capsule",
-  "version": "1.2.1",
+  "version": "1.3.1",
   "description": "Find earlier conversations, collect or package chat history, and save, move or share sessions across Claude Code, Codex, DeepSeek Harness, Pi and Antigravity.",
   "author": {
     "name": "Agent Capsule Contributors"
