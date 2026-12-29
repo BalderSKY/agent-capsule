@@ -5,10 +5,9 @@ import { accessSync, constants, linkSync, lstatSync, mkdirSync, readFileSync, re
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {capsuleHome} from './capsule-paths.ts';
-import {shellWord} from './cli-paths.ts';
 import type {SkillFile} from './harnesses/integration-types.ts';
 import { DatabaseSync } from './sqlite.ts';
-import {cmdLauncher,skillLauncher} from './history/windows.ts';
+import {cmdLauncher,posixShellWord,skillLauncher} from './platform/shell.ts';
 
 type Entry = {path:string; text:string; mode:number};
 type Previous = {text:string; mode:number};
@@ -65,9 +64,9 @@ export function setupCapsuleSkills(files:readonly SkillFile[],mode:'install'|'re
   // DSH Desktop launches its host as Electron in Node mode. Its installed
   // engine also works from Codex/Claude shells with a minimal PATH.
   const nodeMode=process.versions.electron?'export ELECTRON_RUN_AS_NODE=1\n':'';
-  const posix=' '+shellWord(cli)+' "$@"\n';
+  const posix=' '+posixShellWord(cli)+' "$@"\n';
   const {invocation,launcher}=process.platform==='win32'?cmdLauncher(command,process.execPath,cli,!!process.versions.electron):
-    {invocation:posix,launcher:'#!/bin/sh\n'+nodeMode+'exec '+shellWord(process.execPath)+posix};
+    {invocation:posix,launcher:'#!/bin/sh\n'+nodeMode+'exec '+posixShellWord(process.execPath)+posix};
   const entries:Entry[]=refresh?[]:[{path:command,text:launcher,mode:0o700}];
   const db=new DatabaseSync(index);
   const changed:{entry:Entry;old?:Previous}[]=[];

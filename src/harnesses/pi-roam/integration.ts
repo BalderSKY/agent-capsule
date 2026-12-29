@@ -1,6 +1,6 @@
 import {accessSync,constants,lstatSync,readFileSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {skillLauncher} from '../../history/windows.ts';
+import {skillLauncher} from '../../platform/shell.ts';
 import {capsuleHome} from '../../capsule-paths.ts';
 import {packageRoot,read,registration} from '../../integration-files.ts';
 import {setupCapsuleSkills} from '../../skill-setup.ts';

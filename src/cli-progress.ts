@@ -1,6 +1,8 @@
 import {theme} from './cli-ui.ts';
+import {byteSize} from './presentation/format.ts';
 import {progressChannel,type ProgressEvent,type Stage} from './progress.ts';
 
+export {byteSize};
 export const stageNames:Record<Stage,string>={
   scan:'Scanning sessions',select:'Selecting session',capture:'Capturing conversation',messages:'Saving messages',
   workspace:'Scanning workspace',git:'Saving Git data',resources:'Saving resources',
@@ -10,13 +12,6 @@ export const stageNames:Record<Stage,string>={
   connect:'Checking SSH destination',send:'Sending objects',receive:'Receiving objects',remote:'Waiting for remote restore',
   download:'Downloading archive',
 };
-
-export function byteSize(bytes:number){
-  const units=['B','KiB','MiB','GiB','TiB'];
-  let i=0;
-  while(bytes>=1024 && i<units.length-1){bytes/=1024;i++;}
-  return (i?bytes.toFixed(1):String(bytes))+' '+units[i];
-}
 
 export function progressLine({stage,count,bytes,total}:ProgressEvent,ms:number,columns:number,color=false) {
   const parts=[stageNames[stage]];

@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {shellWord} from '../src/cli-paths.ts';
+import {quoteShellWord} from '../src/platform/shell.ts';
 
 // The native entries run either from integrations/ or bundled in lib/.
 // All packaged recall guides are identical (agent-onboarding.test.ts).
@@ -9,7 +9,7 @@ const guide=new URL('../skills/codex/recall/README.md',import.meta.url);
 const description='Use Agent Capsule (cap) for past chats across projects or machines, earlier decisions, .hcapsule files and coding session transfers. 用 cap 汇总、打包、导入或检索聊天记录，回顾以前聊过什么，保存或转移会话。';
 
 export function pluginLauncher(executable:string,entry:string,electron:boolean){
-  return (electron?'env ELECTRON_RUN_AS_NODE=1 ':'')+shellWord(executable)+' '+shellWord(entry);
+  return (electron?'env ELECTRON_RUN_AS_NODE=1 ':'')+quoteShellWord(executable)+' '+quoteShellWord(entry);
 }
 
 const launcher=pluginLauncher(process.execPath,cli,!!process.versions.electron);

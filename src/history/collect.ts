@@ -3,7 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {hostname} from 'node:os';
 import {join} from 'node:path';
 import {capsuleHome} from '../capsule-paths.ts';
-import {displayText} from '../cli-ui.ts';
+import {displayText} from '../presentation/format.ts';
 import {harnessCatalog,isHarness,type Harness} from '../harnesses/catalog.ts';
 import {readObservation} from '../observation-file.ts';
 import {DatabaseSync} from '../sqlite.ts';

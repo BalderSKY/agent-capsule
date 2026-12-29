@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 import {windowsSandboxHelper} from './windows-rebuild.ts';
 import {delimiter,join,resolve} from 'node:path';
 import {cliVersion,packageRoot} from './integration-files.ts';
-import {skillLauncher} from './history/windows.ts';
+import {skillLauncher} from './platform/shell.ts';
 import {capsuleHome} from './capsule-paths.ts';
 import {diagnosticError,diagnosticText} from './diagnostic-privacy.ts';
 import {RunLog} from './run-log.ts';

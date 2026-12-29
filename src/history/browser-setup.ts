@@ -3,9 +3,8 @@ import {existsSync,lstatSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} fr
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {capsuleHome} from '../capsule-paths.ts';
-import {shellWord} from '../cli-paths.ts';
+import {cmdLauncher,posixShellWord} from '../platform/shell.ts';
 import {packageRoot} from '../integration-files.ts';
-import {cmdLauncher} from './windows.ts';
 
 const name='com.agentcapsule.history';
 const registry='HKCU\\Software\\Google\\Chrome\\NativeMessagingHosts\\'+name;
@@ -43,7 +42,7 @@ export function connectBrowser(id:string){
   const script=windows?cmdLauncher(launcher,process.execPath,entry,!!process.versions.electron).launcher
     .replace(' %*\r\n',()=> ' '+id+' "%~dp0.." "%~1"\r\n'):
     '#!/bin/sh\nexec '+(process.versions.electron?'env ELECTRON_RUN_AS_NODE=1 ':'')+
-      [process.execPath,entry,id,home].map(shellWord).join(' ')+' "$1"\n';
+      [process.execPath,entry,id,home].map(posixShellWord).join(' ')+' "$1"\n';
   const manifest={name,description:'Import selected browser history into Capsule',path:launcher,type:'stdio',
     allowed_origins:['chrome-extension://'+id+'/']};
   writeFileSync(launcher,script,{mode:0o700});

@@ -1,5 +1,5 @@
 import {readFileSync} from 'node:fs';
-import {posixShellWord as shellWord} from './cli-paths.ts';
+import {posixShellWord as shellWord} from './platform/shell.ts';
 import {remotePrefix} from './ssh-login.ts';
 import {selectRuntime} from './ssh-runtime.ts';
 import {cliVersion} from './integration-files.ts';

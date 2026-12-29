@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {gzipSync,gunzipSync} from 'node:zlib';
-import {byteSize} from '../src/cli-progress.ts';
+import {byteSize} from '../src/presentation/format.ts';
 import {exportHistory,importHistory,importSessions,transferText} from '../src/history/transfer.ts';
 import {collectHistory,historyText} from '../src/history/collect.ts';
 import {readHistory} from '../src/history/read.ts';

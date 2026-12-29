@@ -15,7 +15,7 @@ export {dshDesktopRunning} from './harnesses/dsh/profile-lock.ts';
 
 type Integration=(typeof hostIntegrations)[keyof typeof hostIntegrations];
 type SetupOptions=Partial<Record<Integration['option'],boolean>> & {developmentCheckout?:boolean;dshProfile?:DshProfile};
-import {skillLauncher} from './history/windows.ts';
+import {skillLauncher} from './platform/shell.ts';
 const launcher=()=>join(capsuleHome(),'bin',skillLauncher());
 const skillFilePath=(file:SkillFile)=>join(file.root,...file.parts);
 

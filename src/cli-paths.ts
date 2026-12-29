@@ -1,16 +1,11 @@
 import {randomUUID} from 'node:crypto';
 import {dirname,win32} from 'node:path';
 import {windowsCodex,codexResumeArgs,executable} from './host-locations.ts';
-import {powerShellCommand,powerShellLiteral} from './history/windows.ts';
+import {powerShellCommand,powerShellLiteral,quoteShellWord} from './platform/shell.ts';
 import {resumeTarget,type RestoredSession} from './restore-receipt.ts';
 
 export function shellWord(value: string): string {
-  if(process.platform==='win32')return /^[A-Za-z0-9_./:-]+$/.test(value)?value:powerShellLiteral(value);
-  return posixShellWord(value);
-}
-
-export function posixShellWord(value:string){
-  return /^[A-Za-z0-9_./:-]+$/.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
+  return quoteShellWord(value);
 }
 
 // Keep the two existing JSON shapes: single loads and collection members

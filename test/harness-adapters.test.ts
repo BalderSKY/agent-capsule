@@ -19,13 +19,19 @@ test('offline admission and the live adapters use the same native format checks'
   }
 });
 
-async function bundledSources(entry:string){
+async function bundledSources(...entries:string[]){
   const root=resolve(import.meta.dir,'..');
-  const build=await Bun.build({root,entrypoints:[join(root,entry)],target:'node',packages:'external',metafile:true});
+  const build=await Bun.build({root,entrypoints:entries.map(entry=>join(root,entry)),target:'node',packages:'external',metafile:true});
   const inputs=Object.keys(build.metafile!.inputs).map(file=>file.replaceAll('\\','/'));
-  expect(inputs.some(file=>file.endsWith(entry))).toBe(true);
+  for(const entry of entries)expect(inputs.some(file=>file.endsWith(entry))).toBe(true);
   return inputs;
 }
+
+test('History can collect, search and transfer without loading the CLI',async()=>{
+  const inputs=await bundledSources('src/history/collect.ts','src/history/search.ts','src/history/transfer.ts',
+    'src/history/send.ts','src/history/browser-setup.ts');
+  expect(inputs.filter(file=>/src\/cli(?:[-/]|\.ts$)/.test(file))).toEqual([]);
+});
 
 test('the store loads archive readers without loading transports or live adapters',async()=>{
   const inputs=await bundledSources('src/store.ts');

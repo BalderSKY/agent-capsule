@@ -1,13 +1,12 @@
 import type {SkillFile} from './harnesses/integration-types.ts';
 import {readFileSync} from 'node:fs';
-import {shellWord} from './cli-paths.ts';
-import {powerShellCommand} from './history/windows.ts';
+import {powerShellCommand,posixShellWord} from './platform/shell.ts';
 
 const DEFAULT_LAUNCHER='~/.capsule/bin/cap';
 
 // Paths resolve from src/ in the checkout and lib/ in the published bundle.
 function renderSkill(relativePath:string, command:string){
-  const bound=process.platform==='win32'?powerShellCommand(command):shellWord(command);
+  const bound=process.platform==='win32'?powerShellCommand(command):posixShellWord(command);
   const template=readFileSync(new URL(relativePath,import.meta.url),'utf8');
   if(!template.includes(DEFAULT_LAUNCHER))throw new Error('Skill template missing default launcher '+DEFAULT_LAUNCHER+': '+relativePath);
   return template.replaceAll(DEFAULT_LAUNCHER,()=>bound);

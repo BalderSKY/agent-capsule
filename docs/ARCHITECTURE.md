@@ -33,6 +33,7 @@ Returning to Codex from a Pi image projects that image's View into Codex. Loadin
 
 ## Where a change belongs
 
+- **History** can [collect](../src/history/collect.ts), [search](../src/history/search.ts) and [transfer](../src/history/transfer.ts) without the CLI. Keep shared receipt formatting in [presentation](../src/presentation/format.ts) and launcher quoting in [platform](../src/platform/shell.ts). SSH commands use POSIX quoting even when the local prompt uses PowerShell.
 - **Host behavior** lives in [adapters](../src/harnesses/registry.ts) and receivers. Keep installers in the [install registry](../src/harnesses/install-registry.ts). For a new host, follow [Adding a harness](ADDING-A-HARNESS.md). Check identity and projection with [native replay tests](../test/native-replay.test.ts) and the [route matrix](../test/chat-surface-matrix.test.ts).
 - **Storage** owns [encoding](../src/object-format.ts), [graph validation](../src/graph-admission.ts) and [refs](../src/store.ts). Offline admission must work without loading live adapters. [Distribution](../src/distribution.ts) validates external objects before publication.
 - **Graph proofs** live in [storage/graph](../src/storage/graph/seal.ts). Admission checks objects and passes a delta to the seal writer. The SQLite snapshot and its incremental tail implement the same [reader interface](../src/storage/graph/types.ts). Keep client format checks outside proof storage.

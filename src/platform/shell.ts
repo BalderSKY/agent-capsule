@@ -22,3 +22,15 @@ export function powerShellLiteral(value:string){
 export function powerShellCommand(path:string){
   return '& '+powerShellLiteral(path);
 }
+
+const simpleWord=/^[A-Za-z0-9_./:-]+$/;
+
+// Remote commands and sh launchers use POSIX syntax even on a Windows client.
+export function posixShellWord(value:string){
+  return simpleWord.test(value) ? value : "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+export function quoteShellWord(value:string,platform=process.platform){
+  if(platform!=='win32')return posixShellWord(value);
+  return simpleWord.test(value)?value:powerShellLiteral(value);
+}

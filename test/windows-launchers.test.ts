@@ -4,6 +4,18 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {bundledCodex,windowsCodex} from '../src/host-locations.ts';
 import {windowsResume} from '../src/cli-paths.ts';
+import {posixShellWord,quoteShellWord} from '../src/platform/shell.ts';
+
+test('local arguments follow the host shell while remote sh always uses POSIX quoting',()=>{
+  const path="Mojo's project";
+  expect(quoteShellWord(path,'win32')).toBe("'Mojo''s project'");
+  expect(posixShellWord(path)).toBe("'Mojo'\\''s project'");
+  expect(quoteShellWord(path,'darwin')).toBe(posixShellWord(path));
+  for(const platform of ['linux','win32'] as const){
+    expect(quoteShellWord('cap.cmd',platform)).toBe('cap.cmd');
+    expect(quoteShellWord('',platform)).toBe("''");
+  }
+});
 
 test('Windows prefers a verified Desktop CLI over PATH and npm, with an explicit override first',()=>{
   const root=mkdtempSync(join(process.env.AGENT_GO_TEST_TMP??tmpdir(),"User's 测试-"));

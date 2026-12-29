@@ -1,7 +1,7 @@
 import {styleText} from 'node:util';
 import width from 'fast-string-width';
-import {graphemes,singleLine} from './display-text.ts';
-import {scrubText} from './paths.ts';
+import {graphemes} from './display-text.ts';
+export {displayText} from './presentation/format.ts';
 
 // Chat integrations reuse these renderers. Only the CLI opts into terminal
 // layout (columns) and ANSI decoration (color), independently for each stream.
@@ -120,12 +120,4 @@ export function table(columns:Column[],rows:string[][],view:Display){
     }).join('  ').trimEnd();
   }
   return [line(columns.map(c=>c.label),-1),...(view.color?[t.dim('─'.repeat(total()))]:[]),...rows.map(line)];
-}
-
-export function displayText(value:string){
-  try {
-    return singleLine(scrubText(value).text)
-      .replace(/(:\/\/)[^/\s@]*:[^/\s@]*@/g,'$1[REDACTED]@')
-      .replace(/(\b(?:api[_-]?key|password|secret|token)\s*[:=]\s*)\S+/gi,'$1[REDACTED]');
-  }catch{return '[REDACTED]';}
 }
